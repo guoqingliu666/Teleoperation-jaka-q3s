@@ -1,7 +1,9 @@
-"""Display/device preferences; never modify control limits or hardware approval."""
-import copy,json,os
+"""Local operator preferences and display settings."""
+import copy,json,os,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'src/v3_moveit'))
+from v3_moveit.follow_speed import MIN_TCP_MM_S, validate_follow_speed
 STORE=ROOT/'.config/operator_profiles.json'
 RUNTIME=ROOT/'.cache/operator/display_settings.json'
 RATES=(1,5,10,20,30,60)
@@ -28,7 +30,7 @@ def camera_preset(camera,preset_id=None):
 DEFAULT_PROFILE=dict(enabled={name:True for name in DEVICES},sensor_domain=0,hand_topic='/hand_control/realtime_state',zed_left_topic='/zed/zed_node/left/color/rect/image',zed_depth_topic='/zed/zed_node/depth/depth_registered',c922_topic='/c922/image_raw',camera_source='local')
 def atomic(path,data):
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True);tmp=path.with_suffix('.tmp');tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding="utf-8");os.replace(tmp,path)
-def defaults():return dict(version=1,active=0,brightness=100,scope_hz=20,scope_signals=list(range(6)),scope_quantity='position',camera_modes=copy.deepcopy(CAMERA_DEFAULTS),profiles=[dict(name='方案'+name,**copy.deepcopy(DEFAULT_PROFILE)) for name in ('一','二','三')])
+def defaults():return dict(version=1,active=0,brightness=100,scope_hz=20,scope_signals=list(range(6)),scope_quantity='position',follow_tcp_mm_s=MIN_TCP_MM_S,camera_modes=copy.deepcopy(CAMERA_DEFAULTS),profiles=[dict(name='方案'+name,**copy.deepcopy(DEFAULT_PROFILE)) for name in ('一','二','三')])
 def validate(data):
     if data.get('version')!=1 or type(data.get('active')) is not int or not 0<=data['active']<3:raise ValueError('Invalid profile selection')
     if data.get('scope_hz') not in RATES:raise ValueError('Display rate must be 1..60 Hz')
@@ -36,6 +38,8 @@ def validate(data):
     signals=data.get('scope_signals')
     if not isinstance(signals,list) or any(type(i) is not int or i not in range(6) for i in signals):raise ValueError('Invalid signal selection')
     if data.get('scope_quantity') not in ('position','velocity'):raise ValueError('Invalid signal quantity')
+    try:data['follow_tcp_mm_s']=validate_follow_speed(data.get('follow_tcp_mm_s'))
+    except ValueError:data['follow_tcp_mm_s']=MIN_TCP_MM_S
     modes=data.get('camera_modes')
     if not isinstance(modes,dict):modes={}
     data['camera_modes']={camera:(modes.get(camera) if isinstance(modes.get(camera),str) and modes.get(camera) in {p['id'] for p in CAMERA_PRESETS[camera]} else CAMERA_DEFAULTS[camera]) for camera in CAMERA_PRESETS}
@@ -54,7 +58,7 @@ class Preferences:
         self.path=path;self.error=None
         try:self.data=validate(json.loads(path.read_text()))
         except FileNotFoundError:self.data=defaults()
-        except (ValueError,TypeError,KeyError) as e:self.error=str(e);self.data=defaults()
+        except (ValueError,TypeError,KeyError,AttributeError) as e:self.error=str(e);self.data=defaults()
     @property
     def profile(self):return self.data['profiles'][self.data['active']]
     def save(self):validate(self.data);atomic(self.path,self.data);self.write_runtime()

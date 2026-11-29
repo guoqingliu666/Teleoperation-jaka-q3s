@@ -35,6 +35,7 @@ class Probe(Node):
         if mode!='fake':raise ValueError('Smoke handoff capture is fake-only')
         super().__init__('v3_smoke_probe');self.state={};self.samples=[];self.q=None;self.codes=[];self.max_velocity=0.
         self.mode_counts=Counter();self.mode_history=[]
+        self.input_state={};self.input_at=-float('inf')
         self.handoff_frames=[];self.handoff_overflow=0;self.handoff_limit=20000
         # Keep raw messages in memory. No serialization or filesystem I/O runs
         # in these callbacks, and diagnostic observations never modify commands.
@@ -44,6 +45,7 @@ class Probe(Node):
         self.create_subscription(JointTrajectoryControllerState,'/arm_controller/controller_state',
             lambda msg:self.capture_handoff('/arm_controller/controller_state',msg),1000)
         self.create_subscription(String,'/v3/state',self.status,1)
+        self.create_subscription(String,'/v3/input_state',self.inputs,1)
         self.create_subscription(JointState,'/joint_states',self.joints,1)
         self.scene=self.create_client(ApplyPlanningScene,'/apply_planning_scene')
         self.tf=Buffer();self.listener=TransformListener(self.tf,self)
@@ -57,6 +59,8 @@ class Probe(Node):
         mode=self.state['mode'];self.mode_counts[mode]+=1
         if not self.mode_history or self.mode_history[-1]['mode']!=mode:
             self.mode_history.append(dict(mode=mode,host_monotonic_s=time.monotonic()))
+    def inputs(self,m):
+        self.input_state=json.loads(m.data);self.input_at=time.monotonic()
     def joints(self,m):
         try:
             self.q=np.array([m.position[m.name.index(f'joint_{i}')] for i in range(1,7)]);self.samples.append((time.monotonic(),self.q.copy()))
@@ -116,7 +120,7 @@ def run(smooth_follow=False):
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as reserve:
         reserve.bind(('127.0.0.1',0));input_port=reserve.getsockname()[1]
     runtime=ROOT/'.tmp/ros_smoke_runtime.yaml'
-    runtime.write_text(f'quest_bind: 127.0.0.1\nquest_port: {input_port}\n')
+    runtime.write_text(f'quest_bind: 127.0.0.1\nquest_port: {input_port}\n'+('auto_replan: false\n' if os.environ.get('V3_VERIFY_SERVO_ONLY')=='1' else ''))
     configured_servo=yaml.safe_load((ROOT/'src/v3_moveit/config/servo.yaml').read_text())
     configured_runtime=yaml.safe_load((ROOT/'src/v3_moveit/config/runtime.yaml').read_text())
     threshold=configured_servo['self_collision_proximity_threshold']
@@ -155,7 +159,19 @@ def run(smooth_follow=False):
         future=params.get_parameters(['constraints.decelerate_on_cancel'])
         wait_future(future)
         if not future.result().values[0].bool_value:raise RuntimeError('Installed JTC lacks enabled decelerate_on_cancel support')
-        step(.5,0.);initial=node.q.copy();step(.3,1.,0.)
+        # IDLE and input readiness arrive over separate ROS channels. Exercise
+        # the operator's actual released-input checkpoint before pressing Grip;
+        # a fixed delay can press too early and correctly remain disarmed.
+        until=time.monotonic()+10.;released_since=None
+        while time.monotonic()<until:
+            step(.02,0.);now=time.monotonic();inp=node.input_state
+            ready=(now-node.input_at<.08 and inp.get('reason')=='RELEASED'
+                   and inp.get('servo_ready') is True and inp.get('held') is False)
+            released_since=(released_since or now) if ready else None
+            if released_since is not None and now-released_since>=.25:break
+        else:raise RuntimeError('Released input did not reach fresh Servo-ready checkpoint: '+str(node.input_state))
+        report['released_ready_checkpoint']=True
+        initial=node.q.copy();step(.3,1.,0.)
         for i in range(1,101):step(.02,1.,i*.0002)
         step(.5,1.,.02);moved=float(np.max(np.abs(node.q-initial)))
         if moved<1e-4:raise RuntimeError('Servo produced no measurable joint motion')
@@ -169,9 +185,17 @@ def run(smooth_follow=False):
         primitive=SolidPrimitive(type=SolidPrimitive.BOX,dimensions=[.08,.08,.08]);pose=Pose();pose.position.x=tf.transform.translation.x;pose.position.y=tf.transform.translation.y;pose.position.z=tf.transform.translation.z;pose.orientation.w=1.
         co.primitives=[primitive];co.primitive_poses=[pose]
         request=ApplyPlanningScene.Request();request.scene=PlanningScene(is_diff=True);request.scene.world.collision_objects=[co]
+        scene_before=node.state.get('scene_revision')
         future=node.scene.call_async(request)
         wait_future(future,0.)
         if not future.result().success:raise RuntimeError('Obstacle injection failed')
+        # Apply service completion does not mean the Supervisor has received
+        # the monitored scene. Keep Grip released until that actual consumer
+        # acknowledges the revision; otherwise this test races its own scene
+        # mutation against FOLLOW and correctly trips the existing guard.
+        until=time.monotonic()+5.
+        while node.state.get('scene_revision')==scene_before and time.monotonic()<until:step(.02,0.)
+        if node.state.get('scene_revision')==scene_before:raise RuntimeError('Supervisor did not observe injected scene')
         before=len(node.codes);step(.3,1.);step(.6,1.,.003)
         if not any(code in (4,5) for code in node.codes[before:]):raise RuntimeError('Collision monitor did not react')
         if node.max_velocity>.192:raise RuntimeError('Simulation exceeded the configured low-speed velocity envelope')
@@ -182,6 +206,7 @@ def run(smooth_follow=False):
     finally:
         report['supervisor_mode_message_counts']=dict(node.mode_counts)
         report['supervisor_mode_history']=node.mode_history
+        report['last_input_state']=node.input_state
         try:
             sock.close();node.destroy_node();rclpy.shutdown()
         except Exception as exc:

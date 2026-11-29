@@ -6,11 +6,12 @@ log/
 .tmp/
 __pycache__/
 *.pyc
-.venv-zed/
+.config/
 .ros/
 .colcon/
-outputs/releases/
+.venv-*/
 /V3-Operator.desktop
+vendor/jaka/
 artifacts/
 quest/Library/
 quest/Temp/

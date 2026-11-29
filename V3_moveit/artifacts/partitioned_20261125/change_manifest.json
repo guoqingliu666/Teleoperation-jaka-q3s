@@ -1,0 +1,97 @@
+[
+  {
+    "path": "CONTINUE_ON_UBUNTU.md",
+    "before_sha256": "939af30e58f391e0059e0a18fd60d051adcc91930700a0c8879fc2c736598341",
+    "after_sha256": "8cb479bca5f49a8f3791033978f52eaa112f25c5a9352d6399e8637346a000d7"
+  },
+  {
+    "path": "README.md",
+    "before_sha256": "d60858c6890ade0167870f1b21e370e46b90a64831b569b53a35c47b36eb9106",
+    "after_sha256": "6b0ee2363d12bc770230f103ac8805e414cf2fad032bb90b1b5894f97a29b56b"
+  },
+  {
+    "path": "docs/partitioned_singularity.md",
+    "before_sha256": null,
+    "after_sha256": "03e63bbd72cc3c02f189866392471a8ad40072fb06a3c6bee2d029712fa3e49e"
+  },
+  {
+    "path": "docs/stage3_fake_planning.md",
+    "before_sha256": "7bd26fe3e10981f1b608fddc4334b361ef248870b9f702f266b43fe88d13322d",
+    "after_sha256": "64978b528d57cac98727894f84c835e298ef28aa6dfdb9528890b119dd1f4d2a"
+  },
+  {
+    "path": "docs/teleop_control_flow.md",
+    "before_sha256": "9c020fce7f3df002a38b334bcca665bfe8ff86b6f15f9dc5753d82362542ebee",
+    "after_sha256": "5703171153d11d6e89e444483e54cc5e3791b7096dc6fa0faf2cb1ae2fc405f8"
+  },
+  {
+    "path": "outputs/handoffs/2026-11-25_partitioned_singularity.md",
+    "before_sha256": null,
+    "after_sha256": "bab7ad0aa727ec79c33dc55dd5491f16ba7e99d9a5aa2ffaf95b5e074dcd3488"
+  },
+  {
+    "path": "src/v3_moveit/CMakeLists.txt",
+    "before_sha256": "63ab379f913a811b78e4ee14d25daffc063d2ef1c04a448e2bc1017dce9df6ca",
+    "after_sha256": "4362fb2b615da1559bb236cd7e8e4e43d3f6b85a0d4d9430ec4763767c12e15c"
+  },
+  {
+    "path": "src/v3_moveit/config/partitioned_singularity.yaml",
+    "before_sha256": null,
+    "after_sha256": "8f9b77da6b3ffa7b2a659c08a96f7056b0a103ca1d30e51075d343f87f1915ba"
+  },
+  {
+    "path": "src/v3_moveit/cpp/fixed_servo_node.cpp",
+    "before_sha256": "0f03fba99eb64671e67e2995faae60d28c39777f026cef771e018c653c478fe3",
+    "after_sha256": "246dca5950602a7de825843fec80b0651a1c7a64b96a5a8917099a15a3c733fd"
+  },
+  {
+    "path": "src/v3_moveit/include/v3_moveit/decision_diagnostics.hpp",
+    "before_sha256": "3d186563d134c46c76ca8956ae8fc4d0b71bb06443934b87cc46d26510d41d2f",
+    "after_sha256": "320aff31b4ca04f92b4667cd4effe3887df0ca79b69322004fffb4631813f983"
+  },
+  {
+    "path": "src/v3_moveit/include/v3_moveit/partitioned_model.hpp",
+    "before_sha256": null,
+    "after_sha256": "92a2544f2ee19035d8e50fcfe61fac07b1c87435cb9c424d733d47bf1903e41b"
+  },
+  {
+    "path": "src/v3_moveit/include/v3_moveit/partitioned_task.hpp",
+    "before_sha256": null,
+    "after_sha256": "d3c57f957947241ea1efea6438c01a8ee041e203a9bdc1af427b3afacdf8e5bd"
+  },
+  {
+    "path": "src/v3_moveit/launch/bringup.launch.py",
+    "before_sha256": "4df66796c6deedf0f67ce7b35c323836c0ff5f31da49f1df280695bf3a2eb228",
+    "after_sha256": "cecd228b94a8923d09bcabb7bd732c9b0111fdad5ab39e6e5ae9075b52baf620"
+  },
+  {
+    "path": "tools/fixed_servo_ros_test.py",
+    "before_sha256": "27b309c0a59ef6ab465715d0c74d98e7239f572137e8135d26381087a2afca78",
+    "after_sha256": "df0b7e22b4c97246dcb704afed443759be148a7ea25008f370a176ebbc334667"
+  },
+  {
+    "path": "tools/operator_launch_tests.py",
+    "before_sha256": "32f1934902e2c6943ef35359bdc3d6883b8a83f1d0a77ba8706c9fbe0abf05a5",
+    "after_sha256": "49444aa37ca348514d5f20be35411ce82e184f402edaf22564aea815608629b8"
+  },
+  {
+    "path": "tools/operator_servo_diagnostics.py",
+    "before_sha256": "48bc788921e984b8f6aae0384f6a4ed471346d4cb68087e0e29c9b35db92d828",
+    "after_sha256": "dca6919ca9ab4f82f34f65f43c1a3650ebccd29ab201f83b784d91f67aac8fb0"
+  },
+  {
+    "path": "tools/operator_xr_tests.py",
+    "before_sha256": "61663c924242e015798cbc9bede0df8e33ce92b8903e0f7fcef3d28002adb1e3",
+    "after_sha256": "517bf0f3f2dcb38cb0e39087c7f300d353837052b516bd5b5c65d3db607443fb"
+  },
+  {
+    "path": "tools/partitioned_native_tests.cpp",
+    "before_sha256": null,
+    "after_sha256": "cf47a9a7b83325d8d3fcb84d406244b7479fd05059c7eb62532258e3ff352093"
+  },
+  {
+    "path": "tools/stage3_ros_test.py",
+    "before_sha256": "cf38f4c62691f03d1b2b148ee86a205cdbdbc1163b571501edff9699dbf74807",
+    "after_sha256": "8789675d0f49e6794df9f85f80dafcef75dfc657fea19d2a32c6ddbf129b4fcd"
+  }
+]

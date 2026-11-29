@@ -117,6 +117,7 @@ class AccessWorkflow:
             else:self.observed.setFocus();self.pages.widget(2).ensureWidgetVisible(self.observed);self.message('请勾选你在现场实际观察到的跟随与停止结果，再保存。')
         elif action=='ready':self.set_page(0)
     def session_finished(self,code):
+        self.reset_simulated_hand();self.clear_feedback()
         if self.hand_teleop:self.stop_grasp(notify=False)
         self.hand_teleop=False;self.using_hardware_teleop=False;self.hand_waiting_trigger=False
         if self.session_error:message=self.session_error

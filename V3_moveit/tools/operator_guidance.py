@@ -19,14 +19,16 @@ def live_phase(controller, inputs, now, state_at, input_at, joints_at, followed)
             or not 0 <= now - input_at < .08 or max(0., packet_age) + now - input_at >= .08):
         return 'tracking'
     reason = inputs.get('reason')
-    if reason == 'WAIT_RELEASE':
+    if mode in ('BRAKING', 'CANCELING'):
+        return 'braking'
+    if reason in ('WAIT_RELEASE','WAIT_ROBOT_READY'):
         return 'release'
-    if reason not in ('RELEASED', 'FOLLOWING'):
+    if reason not in ('RELEASED', 'FOLLOWING', 'FOLLOWING_LIMITED'):
         return 'tracking'
     if mode in ('BRAKING', 'CANCELING'):
         return 'braking'
     if mode == 'IDLE' and reason == 'RELEASED' and inputs.get('held') is False:
         return 'paused' if followed else 'ready'
-    if mode == 'FOLLOW' and controller.get('held') is True and inputs.get('held') is True and reason == 'FOLLOWING':
+    if mode == 'FOLLOW' and controller.get('held') is True and inputs.get('held') is True and reason in ('FOLLOWING','FOLLOWING_LIMITED'):
         return 'following'
     return 'engaging' if inputs.get('held') is True else 'braking'

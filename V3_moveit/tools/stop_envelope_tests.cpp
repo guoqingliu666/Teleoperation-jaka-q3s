@@ -51,6 +51,16 @@ int main(){try{
   require(JointStopProfile::limits_match_contract(vm,am,jm,1.5),"correct contract rejected");
   auto wrong=jm;wrong[1]+=.001;require(!JointStopProfile::limits_match_contract(vm,am,wrong,1.5),"different jerk accepted");
   require(!JointStopProfile::limits_match_contract(vm,am,jm,1.6),"different stop duration accepted");
+  for(int speed:{100,1550,3000}){
+    Guard session;session.set_follow_speed(speed);
+    JointStopProfile::Joints vs,as,js;
+    vs.fill(session.max_velocity);as.fill(session.max_acceleration);js.fill(session.max_jerk);
+    require(JointStopProfile::limits_match_contract(vs,as,js,1.5,session),"selected stop contract rejected");
+    JointStopProfile stop;PathVector zero(6),at_limit(6,session.max_velocity);
+    require(stop.start(zero,at_limit,zero,vs,as,js,1.5),"selected top velocity cannot brake from cruise");
+    require(stop.duration()<=1.5,"brake exceeds unchanged stop budget");
+    if(speed==3000)require(std::abs(session.max_velocity-std::acos(-1.))<1e-12,"rated joint velocity differs from S5");
+  }
   JointStopProfile stationary;PathVector q={.5,-.7,1.2,-1.3,2.,-.2},zero(6);
   require(stationary.start(q,zero,zero,vm,am,jm,1.5),"stationary profile failed");
   for(size_t i=0;i<6;++i)require(std::abs(stationary.lower_position()[i]-q[i])<1e-12&&std::abs(stationary.upper_position()[i]-q[i])<1e-12,"velocity-mode extrema invented zero target");
