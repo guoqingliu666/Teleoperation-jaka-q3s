@@ -1,0 +1,133 @@
+name: Qualify uploaded V3.2 and publish
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-v3.2-upload.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: publish-uploaded-v3.2
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Retrieve and authenticate the owner-uploaded source
+        run: |
+          set -euo pipefail
+          test "$(gh release view V3.2 --json isDraft --jq .isDraft)" = true
+          mkdir -p V3_moveit/artifacts/release-ci/incoming
+          gh release download V3.2 --pattern V3.2-source-update.tar.gz --dir V3_moveit/artifacts/release-ci/incoming
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib,tarfile
+          path=Path('V3_moveit/artifacts/release-ci/incoming/V3.2-source-update.tar.gz')
+          assert hashlib.sha256(path.read_bytes()).hexdigest()=='282c8d40e67c120de930ca8861b0e40c361729a2a15e7fe495ed1c15213ccf60'
+          with tarfile.open(path) as archive:
+              for member in archive.getmembers():
+                  assert member.isfile() and member.name.startswith('V3_moveit/') and '..' not in Path(member.name).parts
+              archive.extractall('.',filter='data')
+          PY
+          python3 -B V3_moveit/tools/check_distribution.py --verify-manifest
+          mkdir -p V3_moveit/.tmp V3_moveit/.cache V3_moveit/.ros V3_moveit/.colcon V3_moveit/log/ros
+          echo "TMPDIR=$PWD/V3_moveit/.tmp" >> "$GITHUB_ENV"
+          echo "XDG_CACHE_HOME=$PWD/V3_moveit/.cache" >> "$GITHUB_ENV"
+          echo "ROS_HOME=$PWD/V3_moveit/.ros" >> "$GITHUB_ENV"
+          echo "COLCON_HOME=$PWD/V3_moveit/.colcon" >> "$GITHUB_ENV"
+          echo "ROS_LOG_DIR=$PWD/V3_moveit/log/ros" >> "$GITHUB_ENV"
+      - name: Commit the exact uploaded source on an isolated release branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "release/v3.2-${GITHUB_RUN_ID}"
+          python3 - <<'PY'
+          import json,subprocess
+          from pathlib import Path
+          manifest=json.loads(Path('V3_moveit/release_manifest.json').read_text())
+          names=['V3_moveit/'+name for name in manifest['files']]
+          for offset in range(0,len(names),100):
+              subprocess.run(['git','add','-f','--',*names[offset:offset+100]],check=True)
+          top=Path('README.md')
+          top.write_text('# V3.2 · Ubuntu JAKA S5 / Quest 遥操作\n\n[下载发布包](https://github.com/guoqingliu666/Teleoperation-jaka-q3s/releases/tag/V3.2) · [一键配置与启动](V3_moveit/QUICKSTART.md) · [验证范围](V3_moveit/docs/V3.2-validation.md)\n\n默认仿真。本次没有实机验收。Ubuntu 24.04 x86_64：`bash INSTALL_UBUNTU.sh`，之后 `bash START_TELEOP.sh`。\n\n'+top.read_text())
+          PY
+          git add README.md
+          git commit -m 'Release V3.2 source with portable setup, fake launcher and singularity experiments'
+          git push origin "HEAD:refs/heads/release/v3.2-${GITHUB_RUN_ID}"
+      - name: Fresh Ubuntu installation and complete build
+        working-directory: V3_moveit
+        run: |
+          set -o pipefail
+          bash INSTALL_UBUNTU.sh --no-desktop 2>&1 | tee artifacts/release-ci/install.log
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+      - name: ROS Servo and protection integration, fake only
+        working-directory: V3_moveit
+        run: |
+          set -o pipefail
+          timeout --signal=INT --kill-after=30s 20m bash tools/verify_ros.sh --servo-only 2>&1 | tee artifacts/release-ci/ros.log
+          bash tools/operator_ros.sh python3 -B -m pytest -q -p no:cacheprovider tools/operator_launch_tests.py tools/operator_quest_tests.py 2>&1 | tee artifacts/release-ci/entry-tests.log
+      - name: GUI to fake feedback and graceful stop
+        working-directory: V3_moveit
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -o pipefail
+          timeout --signal=INT --kill-after=20s 180s xvfb-run -a bash tools/operator_ros.sh python3 -B tools/operator_smoke.py 2>&1 | tee artifacts/release-ci/gui.log
+      - name: Bind successful checks to the release source
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          url=f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+          p=Path('V3_moveit/docs/V3.2-validation.md')
+          with p.open('a') as f:
+              f.write('\n## 发布 CI\n\n新 Ubuntu 24.04 runner 上完成联网依赖安装、全部构建、Servo 范围 ROS/保护集成、启动参数/Quest 回归、GUI→fake 反馈→SIGINT 停止。\n\n这是合成输入和虚拟反馈验证，未连接真实 Quest、JAKA S5 或 DH116。新任务分区的真实手柄闭环和实机仍未验收。\n\n日志：'+url+'\n')
+          PY
+          git add V3_moveit/docs/V3.2-validation.md
+          git commit -m 'Record successful V3.2 fresh Ubuntu and fake integration qualification'
+          git push origin "HEAD:refs/heads/release/v3.2-${GITHUB_RUN_ID}"
+      - name: Package and recheck the exact release
+        working-directory: V3_moveit
+        run: |
+          python3 -B tools/package_release.py --output artifacts/release-ci/dist
+          mkdir -p artifacts/release-ci/extracted
+          tar -xzf artifacts/release-ci/dist/V3.2-ubuntu24.04-amd64.tar.gz -C artifacts/release-ci/extracted
+          python3 -B artifacts/release-ci/extracted/V3_moveit/tools/check_distribution.py --verify-manifest
+          python3 -B artifacts/release-ci/extracted/V3_moveit/tools/verify_offline.py
+          tar -czf artifacts/release-ci/dist/V3.2-validation.tar.gz artifacts/release-ci/*.log artifacts/installed_versions.txt artifacts/operator_smoke.json artifacts/operator_live_fake.png
+          cd artifacts/release-ci/dist
+          sha256sum V3.2-validation.tar.gz >> SHA256SUMS
+      - name: Retain failures and success logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: V3.2-validation-${{ github.run_id }}
+          path: |
+            V3_moveit/artifacts/release-ci/*.log
+            V3_moveit/artifacts/installed_versions.txt
+            V3_moveit/artifacts/operator_smoke.json
+            V3_moveit/artifacts/operator_live_fake.png
+          retention-days: 90
+      - name: Promote source and publish checked assets
+        run: |
+          set -euo pipefail
+          if gh release view V3.2 >/dev/null 2>&1; then
+            test "$(gh release view V3.2 --json isDraft --jq .isDraft)" = true
+          else
+            gh release create V3.2 --draft --target "$(git rev-parse HEAD)" --title 'V3.2 · Ubuntu JAKA S5 / Quest 遥操作' --notes-file V3_moveit/docs/V3.2-release-notes.md
+          fi
+          git push origin HEAD:refs/heads/main
+          source_sha="$(git rev-parse HEAD)"
+          gh release upload V3.2 V3_moveit/artifacts/release-ci/dist/* --clobber
+          gh release edit V3.2 --target "$source_sha" --title 'V3.2 · Ubuntu JAKA S5 / Quest 遥操作' --notes-file V3_moveit/docs/V3.2-release-notes.md
+          gh release view V3.2 --json assets --jq '.assets[].name' > V3_moveit/artifacts/release-ci/uploaded-assets.txt
+          for name in V3.2-ubuntu24.04-amd64.tar.gz SHA256SUMS release_manifest.json V3.2-validation.tar.gz; do
+            grep -Fxq "$name" V3_moveit/artifacts/release-ci/uploaded-assets.txt
+          done
+          gh release edit V3.2 --draft=false --latest
