@@ -95,6 +95,8 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -o pipefail
+          trap 'cat .cache/operator/panel_session.log .cache/operator/telemetry.json 2>/dev/null || true' EXIT
+
           timeout --signal=INT --kill-after=20s 180s xvfb-run -a bash tools/operator_ros.sh python3 -B tools/operator_smoke.py 2>&1 | tee artifacts/release-ci/gui.log
       - name: Bind successful checks to the release source
         run: |
@@ -128,6 +130,10 @@ jobs:
           path: |
             V3_moveit/artifacts/release-ci/*.log
             V3_moveit/artifacts/installed_versions.txt
+            V3_moveit/.cache/operator/panel_session.log
+            V3_moveit/.cache/operator/telemetry.json
+            V3_moveit/artifacts/operator_sessions/
+
             V3_moveit/artifacts/operator_smoke.json
             V3_moveit/artifacts/operator_live_fake.png
           retention-days: 90
