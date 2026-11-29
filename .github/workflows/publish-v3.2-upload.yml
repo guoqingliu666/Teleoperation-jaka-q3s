@@ -18,6 +18,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       PYTHONDONTWRITEBYTECODE: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      LP_NUM_THREADS: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Retrieve and authenticate the owner-uploaded source
@@ -50,8 +54,24 @@ jobs:
           p=Path('V3_moveit/docs/V3.2-validation.md')
           p.write_text(p.read_text()+'\n## 新环境发现的控制器激活兼容性问题\n\n首次发布 CI（[46271453727](https://github.com/guoqingliu666/Teleoperation-jaka-q3s/actions/runs/46271453727)）完成全新系统安装和全部构建，\n但激活回归中的 `distant command accepted` 失败，发布被阻止。\n本机 JTC 为 4.40.1；云端安装的 ros2_control 为 4.50.0。新版上游在激活时可将\n`state_current_` 填为历史指令，导致随后用该变量检查指令与反馈距离时失去独立反馈。\n修复为在上游激活后重新读取借用的状态接口，再执行原有距离、速度及有限值检查。\nHOLD 仍来自已接受的指令；0.001 rad 距离与 0.005 rad/s 速度阈值保持不变。\n既有 8 个激活场景（含距离过大、仍在运动、部分 NaN）作为回归；不是放宽测试。\n失败原始日志保留于维护者发布目录 `ci_failure_46271453727.log` 及上述 Actions 附件。\n本修复的云端复验状态见后续“发布 CI”记录；没有实机运行。\n')
           PY_JTC
+          python3 - <<'PY_READY'
+          from pathlib import Path
+          import hashlib,subprocess
+          p=Path('V3_moveit/tools/ros_smoke.py')
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=='c4830461d3d328e5beeee7813152f0957dd42102ff165c91fcc8552187a3d3ba'
+          patch=Path('V3_moveit/.tmp/release-smoke-ready.patch');patch.parent.mkdir(parents=True,exist_ok=True)
+          patch.write_text("--- a/V3_moveit/tools/ros_smoke.py\n+++ b/V3_moveit/tools/ros_smoke.py\n@@ -35,6 +35,7 @@\n         if mode!='fake':raise ValueError('Smoke handoff capture is fake-only')\n         super().__init__('v3_smoke_probe');self.state={};self.samples=[];self.q=None;self.codes=[];self.max_velocity=0.\n         self.mode_counts=Counter();self.mode_history=[]\n+        self.input_state={};self.input_at=-float('inf')\n         self.handoff_frames=[];self.handoff_overflow=0;self.handoff_limit=20000\n         # Keep raw messages in memory. No serialization or filesystem I/O runs\n         # in these callbacks, and diagnostic observations never modify commands.\n@@ -44,6 +45,7 @@\n         self.create_subscription(JointTrajectoryControllerState,'/arm_controller/controller_state',\n             lambda msg:self.capture_handoff('/arm_controller/controller_state',msg),1000)\n         self.create_subscription(String,'/v3/state',self.status,1)\n+        self.create_subscription(String,'/v3/input_state',self.inputs,1)\n         self.create_subscription(JointState,'/joint_states',self.joints,1)\n         self.scene=self.create_client(ApplyPlanningScene,'/apply_planning_scene')\n         self.tf=Buffer();self.listener=TransformListener(self.tf,self)\n@@ -57,6 +59,8 @@\n         mode=self.state['mode'];self.mode_counts[mode]+=1\n         if not self.mode_history or self.mode_history[-1]['mode']!=mode:\n             self.mode_history.append(dict(mode=mode,host_monotonic_s=time.monotonic()))\n+    def inputs(self,m):\n+        self.input_state=json.loads(m.data);self.input_at=time.monotonic()\n     def joints(self,m):\n         try:\n             self.q=np.array([m.position[m.name.index(f'joint_{i}')] for i in range(1,7)]);self.samples.append((time.monotonic(),self.q.copy()))\n@@ -155,7 +159,19 @@\n         future=params.get_parameters(['constraints.decelerate_on_cancel'])\n         wait_future(future)\n         if not future.result().values[0].bool_value:raise RuntimeError('Installed JTC lacks enabled decelerate_on_cancel support')\n-        step(.5,0.);initial=node.q.copy();step(.3,1.,0.)\n+        # IDLE and input readiness arrive over separate ROS channels. Exercise\n+        # the operator's actual released-input checkpoint before pressing Grip;\n+        # a fixed delay can press too early and correctly remain disarmed.\n+        until=time.monotonic()+10.;released_since=None\n+        while time.monotonic()<until:\n+            step(.02,0.);now=time.monotonic();inp=node.input_state\n+            ready=(now-node.input_at<.08 and inp.get('reason')=='RELEASED'\n+                   and inp.get('servo_ready') is True and inp.get('held') is False)\n+            released_since=(released_since or now) if ready else None\n+            if released_since is not None and now-released_since>=.25:break\n+        else:raise RuntimeError('Released input did not reach fresh Servo-ready checkpoint: '+str(node.input_state))\n+        report['released_ready_checkpoint']=True\n+        initial=node.q.copy();step(.3,1.,0.)\n         for i in range(1,101):step(.02,1.,i*.0002)\n         step(.5,1.,.02);moved=float(np.max(np.abs(node.q-initial)))\n         if moved<1e-4:raise RuntimeError('Servo produced no measurable joint motion')\n@@ -190,6 +206,7 @@\n     finally:\n         report['supervisor_mode_message_counts']=dict(node.mode_counts)\n         report['supervisor_mode_history']=node.mode_history\n+        report['last_input_state']=node.input_state\n         try:\n             sock.close();node.destroy_node();rclpy.shutdown()\n         except Exception as exc:\n")
+          subprocess.run(['git','apply','--check',str(patch)],check=True)
+          subprocess.run(['git','apply',str(patch)],check=True)
+          assert hashlib.sha256(p.read_bytes()).hexdigest()=='ec89a62360e170c6d31c1f7a8fb21a719c8362aad3529efde56192e4805e2503'
+          p=Path('V3_moveit/docs/V3.2-validation.md')
+          p.write_text(p.read_text()+'\n## 发布复验中的调度条件与输入就绪\n\n第 3 次发布 CI 的 ROS Servo/保护检查通过，但 GUI 未收到反馈。第 4 次运行触发 Supervisor FAULT；当时未留存底层 ROS 文件，不能推断具体原因。\n第 5 次运行的完整日志证实：GUI 后端启动时无法取得 FIFO 实时调度，控制周期越过原有 4–12 ms 边界，控制器与硬件被停用，随后关节反馈发布器无法激活。三维画布本身正常。\n该次 ROS smoke 没有发生运动，状态仅 BOOT/IDLE，最终 Guard 无拒绝；缺少输入回执记录，不能把这个失败直接归因于同一个时序故障。\n检查发现 smoke 在 IDLE 后固定等待 0.5 s 就握 Grip，未确认不同通道上的输入就绪。现改为等待新鲜 RELEASED + servo_ready 回执持续 0.25 s，再执行相同运动；10 s 未就绪仍失败，保留最后输入状态。测试位移、停止、碰撞和 Guard 验收阈值不变。\n发布 CI 为检查子进程临时设置 rtprio 上限 50，使控制器能申请既有 FIFO/50；辅助 BLAS/OpenMP 与软件渲染线程各限 1。没有修改生产保护或跳过失败检查。仿真同样要求控制周期满足 4–12 ms，资源竞争仍可能触发保护停机，CI 通过不构成最坏实时性保证。\n复验日志链接与最终状态见“发布 CI”。失败原始日志保存在 reference/release_validation/；本次没有实机或真实 Quest 验收。\n')
+          PY_READY
           mkdir -p V3_moveit/reference/release_validation
           gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/141373064635/logs" > V3_moveit/reference/release_validation/ci_failure_46271453727.log
+          gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/141378731727/logs" > V3_moveit/reference/release_validation/ci_failure_46273271453.log
+          gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/141383338725/logs" > V3_moveit/reference/release_validation/ci_failure_46274742754.log
+          gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/141386427774/logs" > V3_moveit/reference/release_validation/ci_failure_46275723022.log
           mkdir -p V3_moveit/.tmp V3_moveit/.cache V3_moveit/.ros V3_moveit/.colcon V3_moveit/log/ros
           echo "TMPDIR=$PWD/V3_moveit/.tmp" >> "$GITHUB_ENV"
           echo "XDG_CACHE_HOME=$PWD/V3_moveit/.cache" >> "$GITHUB_ENV"
@@ -88,6 +108,8 @@ jobs:
         working-directory: V3_moveit
         run: |
           set -o pipefail
+          sudo prlimit --pid $$ --rtprio=50:50
+          ulimit -r
           timeout --signal=INT --kill-after=30s 20m bash tools/verify_ros.sh --servo-only 2>&1 | tee artifacts/release-ci/ros.log
           bash tools/operator_ros.sh python3 -B -m pytest -q -p no:cacheprovider tools/operator_launch_tests.py tools/operator_quest_tests.py 2>&1 | tee artifacts/release-ci/entry-tests.log
       - name: GUI to fake feedback and graceful stop
@@ -100,6 +122,8 @@ jobs:
           trap 'cat .cache/operator/panel_session.log .cache/operator/telemetry.json 2>/dev/null || true' EXIT
 
 
+          sudo prlimit --pid $$ --rtprio=50:50
+          ulimit -r
           timeout --signal=INT --kill-after=20s 180s xvfb-run -a bash tools/operator_ros.sh python3 -B tools/operator_smoke.py 2>&1 | tee artifacts/release-ci/gui.log
       - name: Preserve detailed runtime diagnostics
         if: always()
