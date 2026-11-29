@@ -1,4 +1,12 @@
+# V3.2 发布接续入口（2026-11-29）
+
+安装使用见 [QUICKSTART.md](QUICKSTART.md)，范围见 [docs/V3.2.md](docs/V3.2.md)，验证见 [docs/V3.2-validation.md](docs/V3.2-validation.md)。新电脑从源码构建，不复制本机缓存、私钥或旧准入通过文件。默认仿真，历史实机结论不覆盖本版。
+
 # Ubuntu 接续记录
+
+## 最新控制改动（2026-11-25）
+
+优先阅读 [分区奇异处理交接](outputs/handoffs/2026-11-25_partitioned_singularity.md) 和 [使用说明](docs/partitioned_singularity.md)。新方法仅可显式选择 fake，默认 legacy；离线、构建和原生仿真证据在 `artifacts/partitioned_20261125/`。当前 ROS socket/DDS 被执行环境拒绝，ROS 交接和真实手柄闭环仍待验收；没有连接或驱动真机。下列旧日期记录不能作为本次软件验收。
 
 ## 当前工程位置（2026-11-14 用户更正）
 

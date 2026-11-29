@@ -3,7 +3,7 @@
 
 Reuse the independently clocked loopback sender and original Probe/Guard audit.
 Default: +base X 5 cm cosine ramp in 4 s, hold 5 s, release Grip, verify rest.
-Tracking accuracy is measured, not declared acceptable merely because this runs.
+Elevated profiles also check held-target overshoot, endpoint error and moving release.
 """
 import argparse
 from collections import Counter
@@ -19,11 +19,9 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_ROOT = Path('/media/gq/software/ChatGPT/Projects/VR/V3_moveit').resolve()
-if ROOT != EXPECTED_ROOT or not (ROOT/'tools/fixed_servo_ros_test.py').is_file():
-    raise RuntimeError('This diagnostic must remain in the D-drive project')
 sys.path.insert(0, str(ROOT/'tools'))
 from fixed_servo_ros_test import IndependentSender, NAMES
+from operator_settings import MIN_TCP_MM_S, validate_follow_speed
 import numpy as np
 
 
@@ -35,15 +33,20 @@ def main():
                         help='Use production automatic planning; input must remain continuously held')
     parser.add_argument('--self-collision-threshold', type=float)
     parser.add_argument('--velocity-tracking', action='store_true')
+    parser.add_argument('--follow-tcp-mm-s', type=int, default=MIN_TCP_MM_S)
+    parser.add_argument('--feedback-lag-s', type=float, default=0.)
     parser.add_argument('--axis', choices=['x','y','z'], default='x', help='Robot-base translation axis')
+    parser.add_argument('--decision-diagnostics',choices=['on','off'],default='on')
     args = parser.parse_args()
+    if not 0.<=args.feedback_lag_s<=.5:parser.error('fake feedback lag must be 0..0.5 s')
+    validate_follow_speed(args.follow_tcp_mm_s)
     import fixed_servo_ros_test as sender_module
     direction={'x':'[0., 0., position]', 'y':'[-position, 0., 0.]', 'z':'[0., position, 0.]'}[args.axis]
     sender_module.SENDER_PROGRAM=sender_module.SENDER_PROGRAM.replace('position_m=[0., 0., position]', 'position_m='+direction)
     if args.self_collision_threshold is not None and (not np.isfinite(args.self_collision_threshold) or args.self_collision_threshold<=0):
         parser.error('self collision threshold must be finite and positive')
-    if not 1 <= args.domain_id <= 230 or not 1. <= args.ramp_seconds <= 8.:
-        parser.error('domain must be 1..230; ramp seconds must be 1..8')
+    if not 1 <= args.domain_id <= 230 or not .25 <= args.ramp_seconds <= 8.:
+        parser.error('domain must be 1..230; ramp seconds must be 0.25..8')
     for key, value in {'ROS_DOMAIN_ID': str(args.domain_id), 'ROS_LOCALHOST_ONLY': '1',
                        'ROS_LOG_DIR': str(ROOT/'log/ros'), 'ROS_HOME': str(ROOT/'.ros'),
                        'TMPDIR': str(ROOT/'.tmp'), 'XDG_CACHE_HOME': str(ROOT/'.cache'),
@@ -64,18 +67,21 @@ def main():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as reserve:
         reserve.bind(('127.0.0.1', 0))
         port = reserve.getsockname()[1]
-    runtime.write_text(f'quest_bind: 127.0.0.1\nquest_port: {port}\nauto_replan: {str(args.auto_replan).lower()}\n')
+    runtime.write_text(f'quest_bind: 127.0.0.1\nquest_port: {port}\nauto_replan: {str(args.auto_replan).lower()}\n'
+        f'decision_diagnostics: {str(args.decision_diagnostics=="on").lower()}\n')
     audit = output/'guard.jsonl'
     log_path = output/'ros.log'
     report_path = output/'result.json'
     report = dict(passed=False, diagnostic_completed=False, fully_clean_passed=False,
-                  scope='continuous loopback input tracking measurement, not tracking accuracy acceptance',
+                  scope='continuous loopback input tracking measurement and elevated-speed 5 cm regression',
                   hardware_backend='v3_moveit/GuardedGenericSystem', mode='fake', strict=True,
                   physical_acceptance=False, robot_connections=0, sdk_calls=0,
                   package_sha256=source_digest(), script_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                   domain_id=args.domain_id, isolated_input_port=port, auto_replan=args.auto_replan,
+                  decision_diagnostics=args.decision_diagnostics,
                   self_collision_proximity_threshold_m=args.self_collision_threshold or .03,
-                  fake_velocity_tracking=args.velocity_tracking,
+                  fake_velocity_tracking=args.velocity_tracking, follow_tcp_mm_s=args.follow_tcp_mm_s,
+                  feedback_lag_s=args.feedback_lag_s,
                   scene='unchanged default', input_direction='base +'+args.axis.upper(), input_axis=args.axis,
                   input_displacement_m=.05, ramp_seconds=args.ramp_seconds, hold_seconds=5.,
                   output=str(output), phases=[], checks=[], capture_limit_ros=40000,
@@ -96,6 +102,8 @@ def main():
             super().__init__(mode='fake')
             self.handoff_limit = 40000
             self.create_subscription(String, '/v3/input_state', self.input_state, 1000)
+            self.create_subscription(String, '/v3/follow_governor',
+                lambda msg:self.capture_handoff('/v3/follow_governor',msg),1000)
             self.create_subscription(PoseStamped, '/v3/hand_target', self.target, 1000)
             self.create_subscription(GoalStatusArray,
                 '/arm_controller/follow_joint_trajectory/_action/status',
@@ -212,7 +220,10 @@ def main():
         process=subprocess.Popen(['ros2','launch','v3_moveit','bringup.launch.py',
             'mode:=fake','rviz:=false','guarded_fake:=true','guard_strict:=true',
             f'fake_velocity_tracking:={str(args.velocity_tracking).lower()}',
+            f'follow_tcp_mm_s:={args.follow_tcp_mm_s}',
+            f'fake_feedback_lag_s:={args.feedback_lag_s}',
             f'guard_audit_path:={audit}',f'runtime_config:={runtime}',
+            *([f'diagnostic_output:={output/"decisions"}'] if args.decision_diagnostics=='on' else []),
             f'fake_self_collision_proximity_threshold:={args.self_collision_threshold}' if args.self_collision_threshold is not None else 'fake_self_collision_proximity_threshold:=0.03'],
             cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
         wait_for(lambda: node.state.get('mode')=='IDLE' and node.q is not None,45.,'ready fake stack')
@@ -228,13 +239,32 @@ def main():
               dict(op='ramp',grip=1.,start=0.,end=.05,duration=args.ramp_seconds))
         # The child continues sending the ramp endpoint without a new command;
         # it never depends on recorder scheduling to keep this target alive.
-        phase('hold_5s',5.)
+        held=phase('hold_5s',5.)
+        if args.follow_tcp_mm_s>MIN_TCP_MM_S:
+            # Regression for a quick 5 cm stroke that used to overshoot a held
+            # target and hit the stop-envelope collision check on the fake S5.
+            endpoint=np.array(held['after']['target_m'])
+            axis='xyz'.index(args.axis)
+            positions=[getattr(msg.transform.translation,args.axis) for topic,ns,_,_,msg in node.handoff_frames
+                       if topic=='/diagnostic/tcp_tf' and held['start_host_s']<=ns*1e-9<=held['end_host_s']]
+            report['held_overshoot_mm']=1000.*max(0.,max(positions)-endpoint[axis])
+            report['held_endpoint_error_mm']=1000.*float(np.linalg.norm(endpoint-held['after']['tcp_m']))
+            if report['held_overshoot_mm']>5. or report['held_endpoint_error_mm']>1.:
+                raise RuntimeError('Elevated-speed 5 cm test exceeded 5 mm overshoot or 1 mm final error')
+            report['checks'].append('elevated_follow_5cm_target_settled')
+            # Release partway through a return stroke to exercise the selected
+            # braking profile with nonzero velocity, after measuring settling.
+            phase('moving_before_release',.30,dict(op='ramp',grip=1.,start=.05,end=0.,duration=.5))
+            if node.velocity is None or np.max(np.abs(node.velocity))<.02:
+                raise RuntimeError('No measured motion before the elevated-speed release')
+            report['release_joint_speed_rad_s']=float(np.max(np.abs(node.velocity)))
         release=dict(name='release_to_idle',start_host_s=time.monotonic(),before=snapshot())
         report['phases'].append(release)
         sender.command(dict(op='hold',grip=0.,distance=.05))
         try:
             wait_for(lambda: node.state.get('mode')=='IDLE' and node.velocity is not None
-                     and float(np.max(np.abs(node.velocity)))<1e-4 and fresh_feedback(),3.,'release stop')
+                     and float(np.max(np.abs(node.velocity)))<(1e-8 if args.feedback_lag_s else 1e-4)
+                     and fresh_feedback(),max(3.,24*args.feedback_lag_s+3.),'release stop')
         finally:
             release['end_host_s']=time.monotonic()
             release['after']=snapshot()
@@ -351,7 +381,9 @@ def main():
                 item['mode_message_counts']=dict(Counter(s.get('mode') for s in states))
                 item['input_reason_message_counts']=dict(Counter(s.get('reason') for s in inputs))
                 item['code4_message_fraction']=(sum(s.get('servo_code')==4 for s in states)/len(states)) if states else None
-                item['maximum_observed_input_age_s']=max((s.get('age_s',0.) for s in inputs),default=None)
+                ages=[s['age_s'] for s in inputs if type(s.get('age_s')) in (int,float) and np.isfinite(s['age_s'])]
+                item['maximum_observed_input_age_s']=max(ages,default=None)
+                item['unknown_input_age_samples']=len(inputs)-len(ages)
                 if item['name'] in ('ramp_5cm','hold_5s'):
                     item['continuous_held_input']=bool(inputs) and all(s.get('held') is True for s in inputs)
                     item['servo_follow_only']=bool(states) and all(s.get('mode')=='FOLLOW' for s in states)
@@ -373,7 +405,7 @@ def main():
                     requested_displacement_m=(target-np.array(report['anchor']['target_m'])).tolist(),
                     achieved_requested_axis_fraction_of_5cm=float((final-anchor)['xyz'.index(args.axis)]/.05),
                     remaining_error_m=(target-final).tolist(),remaining_error_norm_m=float(np.linalg.norm(target-final)),
-                    claim='Measurement only; no tracking-accuracy or physical-safety acceptance threshold')
+                    claim='Measured on the simulated 5 cm path')
             report['input_continuity_verified']=all(p.get('continuous_held_input',False) for p in report['phases']
                 if p['name'] in ('ramp_5cm','hold_5s')) and hold is not None
             if not report['input_continuity_verified']:

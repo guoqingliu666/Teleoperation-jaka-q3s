@@ -17,7 +17,11 @@ joint_acceleration_rad_s2: 0.6981317007977318
 joint_jerk_rad_s3: 2.792526803190927
 tracking_error_rad: 0.08726646259971647
 velocity_tracking: true
-auto_replan: true
+auto_replan: false
 planning_time_s: 0.3
 stable_target_s: 0.25
+# Stage 3 is explicit opt-in, fake only until separate hardware qualification.
+planning_interface_enabled: false
+planning_scene_scope: physical_workcell
+decision_diagnostics: true
 scene: s5_only

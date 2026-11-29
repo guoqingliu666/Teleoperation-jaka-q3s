@@ -1,0 +1,3 @@
+#!/usr/bin/env python3
+from v3_moveit.planning_readiness import main
+if __name__=='__main__':main()

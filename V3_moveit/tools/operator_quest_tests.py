@@ -1,5 +1,5 @@
 """Quest transport recovery tests; mock ADB, HTTPS and server process."""
-import tempfile,unittest
+import fcntl,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 import operator_quest as q
@@ -22,5 +22,27 @@ class QuestTransport(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'未建立'):q.ensure_connection()
     def test_existing_https_server_is_reused(self):
         with patch.object(q,'https_ready',return_value=True),patch.object(q.subprocess,'Popen') as start:q.ensure_server();start.assert_not_called()
+    def test_old_protocol_alone_is_not_current_code(self):
+        with patch.object(q,'service_revision',return_value='current'),patch.object(q,'server_health',return_value=dict(service='v3-quest-workbench',version=1)):
+            self.assertFalse(q.https_ready())
+        with patch.object(q,'service_revision',return_value='current'),patch.object(q,'server_health',return_value=dict(revision='current')):
+            self.assertTrue(q.https_ready())
+    def test_idle_service_is_updated_but_control_lock_blocks_restart(self):
+        with tempfile.TemporaryDirectory() as temp,patch.object(q,'ROOT',Path(temp)),patch.object(q,'https_ready',return_value=False),patch.object(q,'server_health',return_value=dict(version=1)),patch.object(q,'stop_outdated_server') as stop,patch.object(q,'start_server') as start:
+            folder=Path(temp)/'.cache/operator';folder.mkdir(parents=True)
+            q.ensure_server();stop.assert_called_once();start.assert_called_once()
+            stop.reset_mock();start.reset_mock()
+            with (folder/'control.lock').open('a') as lock:
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                with self.assertRaisesRegex(RuntimeError,'先停止当前遥操作'):q.ensure_server()
+            stop.assert_not_called();start.assert_not_called()
+    def test_ambiguous_service_never_sends_a_signal(self):
+        for pids in ([],[100,200]):
+            with patch.object(q,'matching_server_pids',return_value=pids),patch.object(q.os,'kill') as kill:
+                with self.assertRaisesRegex(RuntimeError,'无法唯一确认'):q.stop_outdated_server()
+                kill.assert_not_called()
+    def test_only_identified_service_gets_graceful_stop(self):
+        with patch.object(q,'matching_server_pids',side_effect=[[1234],[]]),patch.object(q.os,'kill') as kill:
+            q.stop_outdated_server();kill.assert_called_once_with(1234,q.signal.SIGTERM)
 
 if __name__=='__main__':unittest.main()

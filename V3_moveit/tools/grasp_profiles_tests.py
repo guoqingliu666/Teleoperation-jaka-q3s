@@ -83,5 +83,50 @@ class Profiles(unittest.TestCase):
         for i in range(2,5):s.consume(packet(i,(i-1)*.01,0),10+(i-1)*.03)
         with self.assertRaises(ValueError):s.consume(packet(5,.04,0),10.13)
 
+    def relay_packet(self, seq, stamp, trigger, session, received):
+        data=packet(seq,stamp,trigger)
+        data['_hand_relay']=dict(session=session,received_monotonic=received)
+        return data
+
+    def test_page_refresh_resets_clock_but_requires_a_new_release(self):
+        s=TriggerInput()
+        self.assertTrue(s.consume(self.relay_packet(100,8,0,1000,10),10))
+        self.assertTrue(s.consume(self.relay_packet(101,8.01,1,1000,10.01),10.01))
+        self.assertFalse(s.consume(self.relay_packet(0,.1,1,2000,11),11))
+        self.assertIn('松开',s.detail(11))
+        self.assertTrue(s.consume(self.relay_packet(1,.11,0,2000,11.01),11.01))
+        self.assertTrue(s.consume(self.relay_packet(2,.12,1,2000,11.02),11.02))
+        with self.assertRaisesRegex(ValueError,'旧网页'):
+            s.consume(self.relay_packet(102,8.02,0,1000,11.03),11.03)
+        self.assertEqual(s.relay_session,2000)
+        self.assertFalse(s.valid(11.03))
+        # A delayed old release must not authorize a new held trigger.
+        self.assertFalse(s.consume(self.relay_packet(3,.14,1,2000,11.04),11.04))
+
+    def test_page_refresh_does_not_clear_software_stop(self):
+        s=TriggerInput();data=self.relay_packet(1,1,0,1000,10)
+        data['right']['thumbstick_click']=True
+        self.assertFalse(s.consume(data,10))
+        self.assertFalse(s.consume(self.relay_packet(0,.1,0,2000,11),11))
+        self.assertTrue(s.stopped)
+        self.assertIn('重置输入',s.detail(11))
+        s.reset()
+        self.assertFalse(s.stopped);self.assertFalse(s.valid(11))
+        with self.assertRaisesRegex(ValueError,'旧网页'):
+            s.consume(self.relay_packet(2,1.01,0,1000,11.01),11.01)
+        with self.assertRaisesRegex(ValueError,'序号'):
+            s.consume(self.relay_packet(0,.1,0,2000,11.01),11.01)
+        self.assertTrue(s.consume(self.relay_packet(1,.12,0,2000,11.02),11.02))
+
+    def test_queued_or_future_relay_packet_cannot_refresh_lease(self):
+        s=TriggerInput()
+        s.consume(self.relay_packet(1,1,0,1000,10),10)
+        for received,now in [(10.01,10.10),(11.1,11.)]:
+            with self.assertRaisesRegex(ValueError,'队列中已过期'):
+                s.consume(self.relay_packet(2,1.01,1,1000,received),now)
+            self.assertFalse(s.valid(now))
+        with self.assertRaisesRegex(ValueError,'缺少当前连接'):
+            s.consume(packet(3,1.02,0),11.11)
+
 
 if __name__=='__main__':unittest.main()

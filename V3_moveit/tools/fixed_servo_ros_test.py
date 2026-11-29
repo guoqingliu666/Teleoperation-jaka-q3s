@@ -146,7 +146,9 @@ class IndependentSender:
         return json.loads(stdout)
 
 
-def execute_session(case, domain, output, smooth_follow=False):
+def execute_session(case, domain, output, smooth_follow=False, singularity_method='legacy'):
+    if singularity_method not in ('legacy','partitioned','partitioned_tr'):
+        raise ValueError('invalid singularity method')
     for key, value in {'ROS_DOMAIN_ID': str(domain), 'ROS_LOCALHOST_ONLY': '1',
                        'ROS_LOG_DIR': str(ROOT/'log/ros'), 'ROS_HOME': str(ROOT/'.ros'),
                        'TMPDIR': str(ROOT/'.tmp'), 'XDG_CACHE_HOME': str(ROOT/'.cache'),
@@ -171,11 +173,13 @@ def execute_session(case, domain, output, smooth_follow=False):
     runtime = ROOT/f'.tmp/fixed_servo_{case}_runtime.yaml'
     runtime.parent.mkdir(parents=True, exist_ok=True)
     runtime.write_text(f'quest_bind: 127.0.0.1\nquest_port: {port}\n' +
-                       ('auto_replan: false\n' if case == 'pure_servo' else ''))
+                       ('auto_replan: false\n' if case == 'pure_servo' else
+                        'auto_replan: true\nplanning_interface_enabled: true\nplanning_scene_scope: declared_simulation\n'))
     configured_servo=yaml.safe_load((ROOT/"src/v3_moveit/config/servo.yaml").read_text())
     configured_runtime=yaml.safe_load((ROOT/"src/v3_moveit/config/runtime.yaml").read_text())
     threshold=.03 if case=="auto_replan" else configured_servo["self_collision_proximity_threshold"]
     report = dict(passed=False, fully_clean_passed=False, case=case,
+                  singularity_method=singularity_method,
                   package_sha256=source_digest(), hardware_backend='v3_moveit/GuardedGenericSystem',
                   strict=True, physical_acceptance=False, robot_connections=0, sdk_calls=0,
                   domain_id=domain, isolated_input_port=port,
@@ -194,11 +198,13 @@ def execute_session(case, domain, output, smooth_follow=False):
     class ExtendedProbe(Probe):
         def __init__(self):
             self.velocity = None
+            self.planning = {}
             self.action_history = []
             super().__init__(mode='fake')
             self.handoff_limit = 15000  # Plus 5000 child sender frames: 20000 total.
             self.create_subscription(String, '/v3/input_state',
                 lambda msg: self.capture_handoff('/v3/input_state', msg), 1000)
+            self.create_subscription(String, "/v3/planning_status", lambda m:self.planning.update(json.loads(m.data)),8)
             self.create_subscription(GoalStatusArray,
                 '/arm_controller/follow_joint_trajectory/_action/status', self.action_status, 10)
 
@@ -245,7 +251,7 @@ def execute_session(case, domain, output, smooth_follow=False):
         while not predicate() and time.monotonic() < deadline:
             pump(.01, grip, distance)
         if not predicate():
-            raise RuntimeError(f'Timed out waiting for {label}; state={node.state}')
+            raise RuntimeError(f'Timed out waiting for {label}; state={node.state}; planning={node.planning}')
 
     def tcp():
         transform = node.tf.lookup_transform('base_link', 'tcp', rclpy.time.Time())
@@ -294,6 +300,7 @@ def execute_session(case, domain, output, smooth_follow=False):
         if others:
             raise RuntimeError(f'Domain {domain} already has nodes: {others}')
         process = subprocess.Popen(['ros2', 'launch', 'v3_moveit', 'bringup.launch.py',
+            f'singularity_method:={singularity_method}',
             'mode:=fake', 'rviz:=false', 'guarded_fake:=true', 'guard_strict:=true',
             f'guard_audit_path:={audit}', f'runtime_config:={runtime}',
             f'fake_velocity_tracking:={str(smooth_follow).lower()}',
@@ -398,6 +405,8 @@ def execute_session(case, domain, output, smooth_follow=False):
             except Exception as error:
                 failure = failure or error
                 report['independent_sender_failure'] = str(error)
+            report['planning_status']=node.planning
+            report['planning_scope']='declared_simulation' if case=='auto_replan' else 'physical_workcell'
             report['supervisor_mode_history'] = node.mode_history
             report['supervisor_mode_message_counts'] = dict(node.mode_counts)
             report['action_status_history'] = node.action_history
@@ -514,15 +523,19 @@ def main():
                         help='Two fresh, otherwise unused domains: this ID and ID+1')
     parser.add_argument('--case', choices=('all', 'pure_servo', 'auto_replan'), default='all')
     parser.add_argument('--smooth-follow',action='store_true',help='Fake-only candidate; evidence stored separately from hardware baseline')
+    parser.add_argument('--singularity-method',choices=('legacy','partitioned','partitioned_tr'),default='legacy')
+    parser.add_argument('--output',type=Path)
     args = parser.parse_args()
     if not 1 <= args.domain_id <= 230:
         parser.error('domain-id must be in 1..230')
-    output = ROOT/'artifacts'/('smooth_follow_ros_test' if args.smooth_follow else 'fixed_servo_ros_test')
+    output = args.output or ROOT/'artifacts'/('smooth_follow_ros_test' if args.smooth_follow else 'fixed_servo_ros_test')
+    if args.singularity_method!='legacy' and args.output is None:
+        output=ROOT/'artifacts'/f'{args.singularity_method}_ros_test'
     output.mkdir(parents=True, exist_ok=True)
     cases = ('pure_servo', 'auto_replan') if args.case == 'all' else (args.case,)
     reports = []
     for case in cases:
-        result = execute_session(case, args.domain_id+(case == 'auto_replan'), output/case, args.smooth_follow)
+        result = execute_session(case, args.domain_id+(case == 'auto_replan'), output/case, args.smooth_follow,args.singularity_method)
         reports.append(result)
         if not result['passed']:
             break

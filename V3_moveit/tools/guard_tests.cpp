@@ -31,6 +31,17 @@ int main(){
   Joints bad{};bad[0]=std::numeric_limits<double>::quiet_NaN();require(rejected(g,bad,zero,.008),"nonfinite joint accepted");
   bad=zero;bad[1]=3.1;require(rejected(g,bad,zero,.008),"joint limit accepted");
   bad=zero;bad[2]=.002;require(rejected(g,bad,zero,.008),"velocity limit accepted");
+  {
+    auto high=ready();
+    for(const auto* invalid:{"0","3001","100x","1500.5","-1",""}){
+      bool failed=false;
+      try{high.set_follow_speed(invalid);}catch(const std::invalid_argument&){failed=true;}
+      require(failed,"invalid hardware speed profile accepted");
+    }
+    high.set_follow_speed("3000");
+    Joints command{};command[0]=high.max_velocity*1.005*.008;
+    require(rejection(high,command,command,.008)=="joint target velocity exceeded","rated cap exceeded within tolerance");
+  }
   require(rejected(g,zero,zero,.1),"invalid control interval accepted");
   Joints actual{};actual[3]=.1;require(rejected(g,zero,actual,.008),"following error accepted");
   g.reset(zero);Joints q{};

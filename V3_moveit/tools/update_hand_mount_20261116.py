@@ -17,6 +17,10 @@ from update_hand_mount_20261113 import (ROOT, HAND, FLANGE, native_tree, placeme
 SOURCE = ROOT/'JAKAS5-Hand-model-SW/（11.16）手臂.SLDASM'
 SOURCE_SHA = 'da5aeb91e873c3f5b8d7c45e20db93c2c11c882b2f58901640e662ad62d82635'
 REF = ROOT/'reference/hand_mount_20261116'
+# The release carries the SHA-checked original in reference, without a second
+# 72 MB copy under the historical import path.
+if not SOURCE.is_file():
+    SOURCE = REF/'source.SLDASM'
 URDF = ROOT/'src/v3_moveit/description/s5.urdf'
 CONFIG = ROOT/'src/v3_moveit/config/hand_mount.json'
 
@@ -51,7 +55,7 @@ def derive():
     require(len(records) == 31, 'Unexpected attachment geometry count')
     ET.indent(result); content = ET.tostring(result, encoding='utf-8', xml_declaration=True)
     import hashlib
-    report = dict(schema=2, source_file=str(SOURCE.relative_to(ROOT)), source_snapshot=str((REF/'source.SLDASM').relative_to(ROOT)),
+    report = dict(schema=2, source_file=str(SOURCE), source_snapshot=str((REF/'source.SLDASM').relative_to(ROOT)),
                   source_sha256=SOURCE_SHA, baseline_urdf_sha256=sha(REF/'before_s5.urdf'), component_count=66,
                   changed_components=changed, unchanged_components=8, native_xml_crc_verified=True,
                   sdk_link06_delta=delta.tolist(), rotation_change_deg=float(np.rad2deg(Rotation.from_matrix(delta[:3,:3]).magnitude())),
@@ -75,7 +79,12 @@ def main():
     if args.apply:
         URDF.write_bytes(content); CONFIG.write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n')
     else:
-        require(URDF.read_bytes() == content and json.loads(CONFIG.read_text()) == report, 'Active model/provenance differs')
+        recorded = json.loads(CONFIG.read_text())
+        # source_file records the original import location. The source SHA,
+        # snapshot, CRC, transforms and every other field remain mandatory.
+        require(URDF.read_bytes() == content and
+                {k:v for k,v in recorded.items() if k != 'source_file'} ==
+                {k:v for k,v in report.items() if k != 'source_file'}, 'Active model/provenance differs')
     print(json.dumps({k: report[k] for k in ('source_file','rotation_change_deg','unchanged_components','control_urdf_sha256')}, ensure_ascii=False))
 
 if __name__ == '__main__': main()

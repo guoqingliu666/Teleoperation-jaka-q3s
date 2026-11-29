@@ -8,6 +8,9 @@ const states = {
   waiting_feedback: ['等待控制器反馈', '正在确认遥操作状态', 'neutral', 'standby'],
   ready: ['可以开始遥操作', '握住右侧 Grip，{tool} 跟随', 'green', 'check'],
   following: ['{tool} 跟随中', '松开 Grip 暂停', 'blue', 'follow'],
+  singularity_halt: ['奇异保护停机', '当前姿态达到奇异硬停线', 'red', 'stop'],
+  collision_halt: ['碰撞保护停机', '请检查机械臂与场景的间距', 'red', 'stop'],
+  joint_bound: ['关节限位停机', '关节位置达到保护边界', 'red', 'stop'],
   engaging: ['正在接入跟随', '等待控制器响应', 'neutral', 'standby'],
   braking: ['正在停止跟随', '等待控制器停稳', 'neutral', 'pause'],
   paused: ['已暂停跟随', '握住右侧 Grip 继续', 'green', 'pause'],
@@ -25,7 +28,14 @@ const colors = {neutral:'#e0e4ed', green:'#7aefb0', blue:'#91c5ff', amber:'#ffd1
 export function guidanceView(data, elapsed) {
   let phase = data?.phase || 'unavailable';
   if (!Object.hasOwn(states, phase) || elapsed > (data?.ttl_s ?? 1.5)) phase = 'unavailable';
-  const [title, hint, tone, icon] = states[phase];
+  let [title, hint, tone, icon] = states[phase];
+  const protection = data?.protection;
+  if (protection?.title && protection?.detail &&
+      (phase === 'following' || phase === 'fault' || (protection.halt && phase === protection.reason))) {
+    title = protection.title;
+    hint = protection.detail;
+    tone = protection.halt ? 'red' : 'amber';
+  }
   const tool = data?.tool_id === 0 ? '法兰' : Number.isInteger(data?.tool_id) ? 'TCP'+data.tool_id : '工具中心点';
   const mode = data?.mode === 'hardware' ? '真机' : data?.mode === 'fake' ? '仿真' : '';
   const context = [mode, data?.task === 'commission' ? '开发检查' : ''].filter(Boolean).join(' · ');

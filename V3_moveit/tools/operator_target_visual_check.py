@@ -4,6 +4,7 @@ No SDK, hardware launch, or publications on the control domain. Requires the
 normal operator window to be closed because the display renderer uses ROS 91.
 """
 import fcntl,json,math,os,signal,subprocess,sys,tempfile,time
+from datetime import datetime,timezone
 from unittest.mock import patch
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -17,7 +18,8 @@ from operator_settings import atomic,Preferences
 import operator_instruments,operator_studio
 from operator_panel import Panel
 
-out=ROOT/'artifacts/operator_target_axes_20261115'
+out=ROOT/'artifacts'/('operator_target_visual_'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
+out.mkdir(parents=True,exist_ok=False)
 lock=(ROOT/'.cache/operator/panel.lock').open('r')
 fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
 temp=tempfile.TemporaryDirectory(prefix='target_display_',dir=ROOT/'.tmp');fixture=Path(temp.name)
@@ -32,9 +34,9 @@ prefs=Preferences();prefs.data['brightness']=0
 with patch('operator_studio.Preferences',return_value=prefs):panel=Panel(preview=True)
 panel.resize(1640,1080);panel.show()
 panel.scene_status.setText('显示验证 · 合成目标');panel.message('显示验证：ROS 96 合成目标，无机器人连接或运动命令。')
-panel.scene.start()
+with patch.dict(os.environ,{'V3_SCENE_CAPTURE':'1'}):panel.scene.start()
 rclpy.init();node=rclpy.create_node('target_display_fixture',start_parameter_services=False,enable_rosout=False)
-inputs=node.create_publisher(String,'/v3/input_state',1);poses=node.create_publisher(PoseStamped,'/v3/hand_target',1)
+inputs=node.create_publisher(String,'/v3/hand_requested_state',1);poses=node.create_publisher(PoseStamped,'/v3/hand_requested_target',1)
 log=(out/'subscriber.log').open('w')
 child=subprocess.Popen([sys.executable,'-B',str(ROOT/'tools/operator_audio.py'),'--continuous','--mode','fake'],cwd=fixture,stdout=log,stderr=subprocess.STDOUT)
 started=time.monotonic();latest={};last_position=None
@@ -57,10 +59,12 @@ def pump(seconds,held=False):
 try:
     pump(3.);pump(6.,True)
     assert latest['active'] and len(latest['trail'])>100,latest
-    assert latest['frame']=='base_link' and latest['source']=='/v3/hand_target'
+    assert latest['frame']=='base_link' and latest['source']=='/v3/hand_requested_target'
     assert not panel.scene.image.isNull() and time.monotonic()-panel.scene.frame_at<1
     assert 'X —' not in panel.target_position.text()
-    live=dict(target=latest['target'],trail_points=len(latest['trail']),readout=panel.target_position.text(),orientation=panel.target_rotation.text())
+    rendered=json.loads((fixture/'artifacts/operator_scene_view.json').read_text())
+    assert rendered['target_visible'] and rendered['target_base_transform_valid'],rendered
+    live=dict(target=latest['target'],trail_points=len(latest['trail']),readout=panel.target_position.text(),orientation=panel.target_rotation.text(),renderer=rendered)
     panel.grab().save(str(out/'target_live.png'))
     pump(.25);assert not latest['active'];assert latest['trail'];assert 'X —' in panel.target_position.text()
     panel.grab().save(str(out/'target_released.png'))
