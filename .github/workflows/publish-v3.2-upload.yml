@@ -78,6 +78,7 @@ jobs:
           git commit -m 'Release V3.2 source with portable setup, fake launcher and singularity experiments'
           git push origin "HEAD:refs/heads/release/v3.2-${GITHUB_RUN_ID}"
       - name: Fresh Ubuntu installation and complete build
+        id: build
         working-directory: V3_moveit
         run: |
           set -o pipefail
@@ -90,6 +91,7 @@ jobs:
           timeout --signal=INT --kill-after=30s 20m bash tools/verify_ros.sh --servo-only 2>&1 | tee artifacts/release-ci/ros.log
           bash tools/operator_ros.sh python3 -B -m pytest -q -p no:cacheprovider tools/operator_launch_tests.py tools/operator_quest_tests.py 2>&1 | tee artifacts/release-ci/entry-tests.log
       - name: GUI to fake feedback and graceful stop
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: V3_moveit
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -97,7 +99,23 @@ jobs:
           set -o pipefail
           trap 'cat .cache/operator/panel_session.log .cache/operator/telemetry.json 2>/dev/null || true' EXIT
 
+
           timeout --signal=INT --kill-after=20s 180s xvfb-run -a bash tools/operator_ros.sh python3 -B tools/operator_smoke.py 2>&1 | tee artifacts/release-ci/gui.log
+      - name: Preserve detailed runtime diagnostics
+        if: always()
+        working-directory: V3_moveit
+        run: |
+          python3 - <<'PY_DIAGNOSTICS'
+          from pathlib import Path
+          import shutil
+          out=Path('artifacts/release-ci/details');out.mkdir(parents=True,exist_ok=True)
+          for name in ('.cache/operator/panel_session.log','.cache/operator/telemetry.json','artifacts/ros_smoke.log','artifacts/ros_smoke_failed.json','artifacts/guarded_smoke_output.jsonl','artifacts/servo_handoff_capture.jsonl','artifacts/operator_sessions','artifacts/fixed_servo_ros_test','artifacts/smooth_controller_ros_test'):
+              p=Path(name)
+              if p.is_dir():shutil.copytree(p,out/p.name,dirs_exist_ok=True)
+              elif p.is_file():
+                  shutil.copy2(p,out/p.name)
+                  if p.suffix!='.jsonl':print('\n'+name+'\n'+'\n'.join(p.read_text(errors='replace').splitlines()[-180:]))
+          PY_DIAGNOSTICS
       - name: Bind successful checks to the release source
         run: |
           python3 - <<'PY'
@@ -119,7 +137,12 @@ jobs:
           tar -xzf artifacts/release-ci/dist/V3.2-ubuntu24.04-amd64.tar.gz -C artifacts/release-ci/extracted
           python3 -B artifacts/release-ci/extracted/V3_moveit/tools/check_distribution.py --verify-manifest
           python3 -B artifacts/release-ci/extracted/V3_moveit/tools/verify_offline.py
-          tar -czf artifacts/release-ci/dist/V3.2-validation.tar.gz artifacts/release-ci/*.log artifacts/installed_versions.txt artifacts/operator_smoke.json artifacts/operator_live_fake.png
+          cp artifacts/release-ci/dist/release_manifest.json release_manifest.json
+          python3 -B tools/check_distribution.py --verify-manifest
+          git add -f release_manifest.json
+          git commit -m 'Synchronize source manifest with the verified V3.2 archive'
+          git push origin "HEAD:refs/heads/release/v3.2-${GITHUB_RUN_ID}"
+          tar -czf artifacts/release-ci/dist/V3.2-validation.tar.gz artifacts/release-ci/details artifacts/release-ci/*.log artifacts/installed_versions.txt artifacts/operator_smoke.json artifacts/operator_live_fake.png
           cd artifacts/release-ci/dist
           sha256sum V3.2-validation.tar.gz >> SHA256SUMS
       - name: Retain failures and success logs
@@ -129,10 +152,12 @@ jobs:
           name: V3.2-validation-${{ github.run_id }}
           path: |
             V3_moveit/artifacts/release-ci/*.log
+            V3_moveit/artifacts/release-ci/details/
             V3_moveit/artifacts/installed_versions.txt
             V3_moveit/.cache/operator/panel_session.log
             V3_moveit/.cache/operator/telemetry.json
             V3_moveit/artifacts/operator_sessions/
+
 
             V3_moveit/artifacts/operator_smoke.json
             V3_moveit/artifacts/operator_live_fake.png
