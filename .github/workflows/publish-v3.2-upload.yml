@@ -51,7 +51,7 @@ jobs:
           p.write_text(p.read_text()+'\n## 新环境发现的控制器激活兼容性问题\n\n首次发布 CI（[46271453727](https://github.com/guoqingliu666/Teleoperation-jaka-q3s/actions/runs/46271453727)）完成全新系统安装和全部构建，\n但激活回归中的 `distant command accepted` 失败，发布被阻止。\n本机 JTC 为 4.40.1；云端安装的 ros2_control 为 4.50.0。新版上游在激活时可将\n`state_current_` 填为历史指令，导致随后用该变量检查指令与反馈距离时失去独立反馈。\n修复为在上游激活后重新读取借用的状态接口，再执行原有距离、速度及有限值检查。\nHOLD 仍来自已接受的指令；0.001 rad 距离与 0.005 rad/s 速度阈值保持不变。\n既有 8 个激活场景（含距离过大、仍在运动、部分 NaN）作为回归；不是放宽测试。\n失败原始日志保留于维护者发布目录 `ci_failure_46271453727.log` 及上述 Actions 附件。\n本修复的云端复验状态见后续“发布 CI”记录；没有实机运行。\n')
           PY_JTC
           mkdir -p V3_moveit/reference/release_validation
-          gh api "repos/${GITHUB_REPOSITORY}/actions/jobs/141373064635/logs" > V3_moveit/reference/release_validation/ci_failure_46271453727.log
+          gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/141373064635/logs" > V3_moveit/reference/release_validation/ci_failure_46271453727.log
           mkdir -p V3_moveit/.tmp V3_moveit/.cache V3_moveit/.ros V3_moveit/.colcon V3_moveit/log/ros
           echo "TMPDIR=$PWD/V3_moveit/.tmp" >> "$GITHUB_ENV"
           echo "XDG_CACHE_HOME=$PWD/V3_moveit/.cache" >> "$GITHUB_ENV"
