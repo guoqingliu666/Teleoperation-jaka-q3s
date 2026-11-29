@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: publish-uploaded-v3.2
   cancel-in-progress: false
@@ -36,13 +37,28 @@ jobs:
               archive.extractall('.',filter='data')
           PY
           python3 -B V3_moveit/tools/check_distribution.py --verify-manifest
+          python3 - <<'PY_JTC'
+          from pathlib import Path
+          import hashlib
+          p=Path('V3_moveit/src/v3_moveit/cpp/smooth_trajectory_controller.cpp')
+          s=p.read_text()
+          assert hashlib.sha256(s.encode()).hexdigest()=='8ac0268b212a4c63c036bd1a7bf5866862d756ad39866c8f3868726660b41171'
+          assert s.count('    if(result!=CB::SUCCESS)return result;\n    // Upstream 4.40.1 rejects command-as-state')==1
+          s=s.replace('    if(result!=CB::SUCCESS)return result;\n    // Upstream 4.40.1 rejects command-as-state','    if(result!=CB::SUCCESS)return result;\n    // Newer JTC versions may replace state_current_ with the last command on\n    // activation. Admission must compare HOLD against independent feedback;\n    // read the loaned state interfaces again before any distance/speed check.\n    read_state_from_state_interfaces(state_current_);\n    // Upstream 4.40.1 rejects command-as-state')
+          assert hashlib.sha256(s.encode()).hexdigest()=='2768b34652dffc72b0a3a886aac61ac79a2bc7edfa40e522e70ef797f59eb54c'
+          p.write_text(s)
+          p=Path('V3_moveit/docs/V3.2-validation.md')
+          p.write_text(p.read_text()+'\n## 新环境发现的控制器激活兼容性问题\n\n首次发布 CI（[46271453727](https://github.com/guoqingliu666/Teleoperation-jaka-q3s/actions/runs/46271453727)）完成全新系统安装和全部构建，\n但激活回归中的 `distant command accepted` 失败，发布被阻止。\n本机 JTC 为 4.40.1；云端安装的 ros2_control 为 4.50.0。新版上游在激活时可将\n`state_current_` 填为历史指令，导致随后用该变量检查指令与反馈距离时失去独立反馈。\n修复为在上游激活后重新读取借用的状态接口，再执行原有距离、速度及有限值检查。\nHOLD 仍来自已接受的指令；0.001 rad 距离与 0.005 rad/s 速度阈值保持不变。\n既有 8 个激活场景（含距离过大、仍在运动、部分 NaN）作为回归；不是放宽测试。\n失败原始日志保留于维护者发布目录 `ci_failure_46271453727.log` 及上述 Actions 附件。\n本修复的云端复验状态见后续“发布 CI”记录；没有实机运行。\n')
+          PY_JTC
+          mkdir -p V3_moveit/reference/release_validation
+          gh api "repos/${GITHUB_REPOSITORY}/actions/jobs/141373064635/logs" > V3_moveit/reference/release_validation/ci_failure_46271453727.log
           mkdir -p V3_moveit/.tmp V3_moveit/.cache V3_moveit/.ros V3_moveit/.colcon V3_moveit/log/ros
           echo "TMPDIR=$PWD/V3_moveit/.tmp" >> "$GITHUB_ENV"
           echo "XDG_CACHE_HOME=$PWD/V3_moveit/.cache" >> "$GITHUB_ENV"
           echo "ROS_HOME=$PWD/V3_moveit/.ros" >> "$GITHUB_ENV"
           echo "COLCON_HOME=$PWD/V3_moveit/.colcon" >> "$GITHUB_ENV"
           echo "ROS_LOG_DIR=$PWD/V3_moveit/log/ros" >> "$GITHUB_ENV"
-      - name: Commit the exact uploaded source on an isolated release branch
+      - name: Commit verified source and feedback compatibility fix on an isolated branch
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -58,6 +74,7 @@ jobs:
           top.write_text('# V3.2 · Ubuntu JAKA S5 / Quest 遥操作\n\n[下载发布包](https://github.com/guoqingliu666/Teleoperation-jaka-q3s/releases/tag/V3.2) · [一键配置与启动](V3_moveit/QUICKSTART.md) · [验证范围](V3_moveit/docs/V3.2-validation.md)\n\n默认仿真。本次没有实机验收。Ubuntu 24.04 x86_64：`bash INSTALL_UBUNTU.sh`，之后 `bash START_TELEOP.sh`。\n\n'+top.read_text())
           PY
           git add README.md
+          git add -f V3_moveit/reference/release_validation
           git commit -m 'Release V3.2 source with portable setup, fake launcher and singularity experiments'
           git push origin "HEAD:refs/heads/release/v3.2-${GITHUB_RUN_ID}"
       - name: Fresh Ubuntu installation and complete build
