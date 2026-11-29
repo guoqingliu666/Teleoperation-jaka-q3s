@@ -116,7 +116,7 @@ def run(smooth_follow=False):
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as reserve:
         reserve.bind(('127.0.0.1',0));input_port=reserve.getsockname()[1]
     runtime=ROOT/'.tmp/ros_smoke_runtime.yaml'
-    runtime.write_text(f'quest_bind: 127.0.0.1\nquest_port: {input_port}\n')
+    runtime.write_text(f'quest_bind: 127.0.0.1\nquest_port: {input_port}\n'+('auto_replan: false\n' if os.environ.get('V3_VERIFY_SERVO_ONLY')=='1' else ''))
     configured_servo=yaml.safe_load((ROOT/'src/v3_moveit/config/servo.yaml').read_text())
     configured_runtime=yaml.safe_load((ROOT/'src/v3_moveit/config/runtime.yaml').read_text())
     threshold=configured_servo['self_collision_proximity_threshold']
@@ -169,9 +169,17 @@ def run(smooth_follow=False):
         primitive=SolidPrimitive(type=SolidPrimitive.BOX,dimensions=[.08,.08,.08]);pose=Pose();pose.position.x=tf.transform.translation.x;pose.position.y=tf.transform.translation.y;pose.position.z=tf.transform.translation.z;pose.orientation.w=1.
         co.primitives=[primitive];co.primitive_poses=[pose]
         request=ApplyPlanningScene.Request();request.scene=PlanningScene(is_diff=True);request.scene.world.collision_objects=[co]
+        scene_before=node.state.get('scene_revision')
         future=node.scene.call_async(request)
         wait_future(future,0.)
         if not future.result().success:raise RuntimeError('Obstacle injection failed')
+        # Apply service completion does not mean the Supervisor has received
+        # the monitored scene. Keep Grip released until that actual consumer
+        # acknowledges the revision; otherwise this test races its own scene
+        # mutation against FOLLOW and correctly trips the existing guard.
+        until=time.monotonic()+5.
+        while node.state.get('scene_revision')==scene_before and time.monotonic()<until:step(.02,0.)
+        if node.state.get('scene_revision')==scene_before:raise RuntimeError('Supervisor did not observe injected scene')
         before=len(node.codes);step(.3,1.);step(.6,1.,.003)
         if not any(code in (4,5) for code in node.codes[before:]):raise RuntimeError('Collision monitor did not react')
         if node.max_velocity>.192:raise RuntimeError('Simulation exceeded the configured low-speed velocity envelope')

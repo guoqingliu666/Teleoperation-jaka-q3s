@@ -23,7 +23,8 @@ inline Marker marker(int id,int type) {
 inline visualization_msgs::msg::MarkerArray make(const QJsonObject& data,double now,double session_floor=0) {
   visualization_msgs::msg::MarkerArray out;
   Marker erase;erase.action=Marker::DELETEALL;out.markers.push_back(erase);
-  if(data["frame"].toString()!="base_link"||data["source"].toString()!="/v3/hand_target"||
+  const auto source=data["source"].toString();
+  if(data["frame"].toString()!="base_link"||(source!="/v3/hand_target"&&source!="/v3/hand_requested_target")||
      !data["session_started"].isDouble()||data["session_started"].toDouble()<session_floor)return out;
   // Fixed age buckets use marker-wide alpha; RViz versions differ in their
   // support for per-vertex alpha. Every sample expires at five seconds.
@@ -69,6 +70,17 @@ inline visualization_msgs::msg::MarkerArray make(const QJsonObject& data,double 
   center.color.r=.8;center.color.g=1.;center.color.b=1.;out.markers.push_back(center);
   auto label=marker(7,Marker::TEXT_VIEW_FACING);label.pose.position=origin;label.pose.position.z+=.035;label.scale.z=.018;
   label.color.r=.8;label.color.g=1.;label.color.b=1.;label.text="TARGET";out.markers.push_back(label);
+  // 请求球保留完整手柄请求。另画经过执行限幅的参考目标，
+  // 两者都是显示数据；绝不把请求球反写进控制回路来强行“重合”。
+  const auto execution=data["execution"].toObject();
+  if(source=="/v3/hand_requested_target"&&execution["source"].toString()=="/v3/hand_target"&&
+     execution["session_started"]==data["session_started"]) {
+    auto control=make(execution,now,session_floor);
+    for(auto m:control.markers)if(m.action==Marker::ADD&&m.id==3&&m.type==Marker::SPHERE) {
+      m.id=8;m.scale.x=m.scale.y=m.scale.z=.009;
+      m.color.r=.39;m.color.g=.94;m.color.b=.93;out.markers.push_back(m);
+    }
+  }
   return out;
 }
 }

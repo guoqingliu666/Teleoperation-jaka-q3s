@@ -1,0 +1,15 @@
+{
+  "package_sha256": "114d4cb1292ca7f4675c2ea8f44f13b21c118feb9c28e5bb1ec565881cb58f3b",
+  "sha256": {
+    "tools/partitioned_native_tests.cpp": "cf47a9a7b83325d8d3fcb84d406244b7479fd05059c7eb62532258e3ff352093",
+    "build/v3_moveit/v3_partitioned_native_tests": "058ea40538c90ee987974b6a33525f6db96a089e9b3239b97bd49f08d354f7b7",
+    "artifacts/partitioned_20261125/native_final_verified/comparison.csv": "b49c683ec97d8a6d720888b95108c4892d3b7c66090e3c87507b2adbafee2114",
+    "artifacts/partitioned_20261125/native_final_verified/run.log": "11d25761ec8b45453ce4a7025731edac8790986f92fe285aea643583df02f7f3",
+    "artifacts/partitioned_20261125/native_final/snapshot_probe.csv": "5510b5c98ae05bc9a9bedf903da466efe63f27b66490692a48f14b01b2553b8a",
+    "artifacts/partitioned_20261125/validation_summary.json": "9d2e44f60a99c41b5c08dd65dba2f68d2d8d46f185beb3d5caa399868e6eec29"
+  },
+  "production_binding": "verified_source_binding.json",
+  "git_available": false,
+  "new_method_hardware_allowed": false,
+  "full_ros_verified": false
+}

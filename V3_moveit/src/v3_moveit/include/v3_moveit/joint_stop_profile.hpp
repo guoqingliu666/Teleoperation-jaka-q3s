@@ -15,8 +15,7 @@ class JointStopProfile {
   using Joints=std::array<double,6>;
   static constexpr double validated_max_duration=1.5;
   static bool limits_match_contract(const Joints& velocity,const Joints& acceleration,
-                                    const Joints& jerk,double max_duration) {
-    const Guard limits;
+                                    const Joints& jerk,double max_duration,const Guard& limits=Guard{}) {
     if(!std::isfinite(max_duration)||std::abs(max_duration-validated_max_duration)>1e-9)return false;
     for(size_t i=0;i<6;++i)if(!std::isfinite(velocity[i])||!std::isfinite(acceleration[i])||!std::isfinite(jerk[i])||
         std::abs(velocity[i]-limits.max_velocity)>1e-9||
@@ -97,10 +96,12 @@ class JointStopProfile {
   std::vector<double> validation_times()const {
     if(!ready_)throw std::runtime_error("stop profile not ready");
     std::vector<double> times{0.,duration_};
+    // get_profiles() returns a value. Keep it alive while inspecting phases.
+    const auto profiles=trajectory_.get_profiles();
     for(size_t k=1;k*.008<duration_;++k)times.push_back(k*.008);
     for(size_t i=0;i<6;++i){
       times.push_back(minimum_time_[i]);times.push_back(maximum_time_[i]);
-      const auto& profile=trajectory_.get_profiles().front()[i];
+      const auto& profile=profiles.front()[i];
       if(profile.brake.duration>0.){
         times.push_back(profile.brake.t[0]);times.push_back(profile.brake.duration);
       }

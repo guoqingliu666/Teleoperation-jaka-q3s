@@ -25,7 +25,11 @@ if [[ ! -s "$sdk/lib/libsl_zed.so" ]]; then
 fi
 grep -Fq 'set(PACKAGE_VERSION "5.5.1")' "$sdk/zed-config-version.cmake"
 mkdir -p "$sdk/resources" "$sdk/settings"
-cp -n "$root"/config/zed/settings/*.conf "$sdk/settings/"
+# Calibration is per camera; a fresh install can let the SDK download it.
+if [[ -d "$root/config/zed/settings" ]]; then
+  find "$root/config/zed/settings" -maxdepth 1 -name '*.conf' -exec cp -n -- {} "$sdk/settings/" \;
+fi
 /usr/bin/python3 -m venv "$root/.venv-zed"
 "$root/.venv-zed/bin/python" -m pip install -r tools/requirements_zed.lock
 bash tools/operator_zed.sh -c 'import cv2, pyzed.sl as sl; print("ZED SDK", sl.Camera.get_sdk_version())'
+

@@ -1,0 +1,1541 @@
+--- a/CONTINUE_ON_UBUNTU.md
++++ b/CONTINUE_ON_UBUNTU.md
+@@ -1,4 +1,8 @@
+ # Ubuntu 接续记录
++
++## 最新控制改动（2026-11-25）
++
++优先阅读 [分区奇异处理交接](outputs/handoffs/2026-11-25_partitioned_singularity.md) 和 [使用说明](docs/partitioned_singularity.md)。新方法仅可显式选择 fake，默认 legacy；离线、构建和原生仿真证据在 `artifacts/partitioned_20261125/`。当前 ROS socket/DDS 被执行环境拒绝，ROS 交接和真实手柄闭环仍待验收；没有连接或驱动真机。下列旧日期记录不能作为本次软件验收。
+ 
+ ## 当前工程位置（2026-11-14 用户更正）
+ 
+--- a/README.md
++++ b/README.md
+@@ -7,6 +7,10 @@
+ 此前 Ubuntu 改进实际落在 D 盘。此次先备份 home 原文件，再复制已完成的源码、设备配置、相机依赖和原始报告；构建和显示组件从当前目录重新生成。原文件备份及迁入清单位于 `outputs/directory_recovery/20261114T081311Z/`。历史报告保留原内容和原路径，不能把复制视为重新验收。当前恢复进度与实际验证结果见 `artifacts/directory_recovery_current.json`。
+ 
+ 这是独立的 Ubuntu 源码工程。Windows 的 `V2_servo`、现有启动器、Unity Player 和历史数据均保留。此 V3 指新的控制架构，与旧 Windows 复现包的 V3.0.0 包版本不同。
++
++## 奇异处理实验更新（2026-11-25）
++
++新增 fake 专用的 `partitioned` / `partitioned_tr`：TCP 位置优先、有效旋转平面次之、困难旋转分量最后；完整方案加入指定论文的任务重构。默认仍为 `legacy`，没有实机测试。代码、Release 构建、离线回归和原生 MoveIt/FCL/Ruckig 仿真已完成；本轮 ROS/DDS 闭环因执行环境的网络权限被阻塞，不能沿用下方历史验收结论。方法、参数、启动及回退见 [分区任务说明](docs/partitioned_singularity.md)，定量证据和未完成项见 [最新交接](outputs/handoffs/2026-11-25_partitioned_singularity.md)。
+ 
+ ## 遥操作维护入口（2026-11-24）
+ 
+--- a/docs/partitioned_singularity.md
++++ b/docs/partitioned_singularity.md
+@@ -0,0 +1,134 @@
++# 分区任务奇异处理：实现、使用与证据边界
++
++2026-11-25。范围：S5、当前工具与 TCP、fake；不连接实机。默认保留 legacy，新的 partitioned / partitioned_tr 是显式仿真实验。最新既有交接为 `outputs/handoffs/2026-11-24_stages_0_3.md`。
++
++## 论文与适配
++
++全文依据：Carignan & Marani (2025), [A Partitioned Operational Space Approach for Singularity Handling in Six-Axis Manipulators](https://www.mdpi.com/2218-6581/14/5/60)，DOI 10.3390/robotics14050060。已阅读正文 1–5 节及附录 A–D。
++
++| 论文机制 | S5 适配/工程扩展 | 代码位置 | 验证方法 |
++|---|---|---|---|
++| 式 4、20–30：位置、两维旋转、一维旋转递归优先级 | 以实际 TCP 的 base_link 几何雅可比为输入。S5 腕部不共点；从 Jω ker(Jp) 的最小左奇异方向构造第三任务，不能复制 MH250 frame 4 | `partitioned_task.hpp` | 实际 URDF 有限差分雅可比；位置/二级任务残差与投影正交性 |
++| 式 45、48，A22：前两级任务重构 | 当前模型数值中心差分；包含有效子空间随 q 的变化。S04 三滤波，零梯度不除零。k2 使用有单位的有界恢复步长 | 同上 | B/C 消融、向内/向外、零梯度、边界反向 |
++| 式 51，A23：第三级平滑退出 | 根据有效第三任务裕度退出；弱轴符号对齐、保留平面平行输运；谱隙不足时拒绝选择单一轴 | 同上 | q5=0/π 两侧、符号翻转、复合退化 |
++| CRL/JVNL，3.3 节 | 继续使用既有已接受队尾、Ruckig、跟随/限位调节、完整停车包络及最终 Guard | `fixed_servo_node.cpp` | 原生模型/场景/Ruckig/Guard 验证，另做 ROS 集成 |
++| 论文没有给出操作者绝对姿态容差契约 | 对原始目标、执行参考、实测及候选/停车姿态直接计算 SO(3) 误差；恢复限速；无姿态积分器 | `fixed_servo_node.cpp`、`partitioned_task.hpp` | 累计误差、耗尽、目标变化、松握与失效 |
++| 论文没有规划所有权机制 | 复用 Supervisor 停稳→暂停→规划→验证→独占执行→恢复；局部失败只报告需要规划，不自动请求 | 既有 Supervisor 接口 | 单一出口及取消/恢复集成 |
++
++单位：q 为 rad，位置为 m，旋转为 rad，所有任务向量均为 base_link 表达、参考点为配置后的 tcp。完整条件数同时记录旧混合单位值和 `[Jp/0.5m; Jω]` 的尺度化值；准入使用分区奇异值，不沿用旧完整条件数门限。SO(3) 误差为 Log(R目标 R当前ᵀ)。六轴完整任务通常无连续零空间；保留五维任务后才有一维运动自由度。
++
++模型核对：URDF 的 J2/J3/J4 轴近似平行；这不单独构成奇异。参考姿态将 q5 置 0 或 π 时，位置雅可比保持秩 3、有效旋转秩降到 2。J4/J6 平行时轴线距离约 0.11394 m，不能使用球腕共点假设。肩/肘和复合退化通过位置及保留任务谱分别报告，另加保守几何准入边界，不能从轴角单独证明可控性。
++
++使用 URDF 六个 revolute joint 的 origin、axis、零位和当前工具固定链，没有修改模型零位。`base_link` 相对 world 不是单位变换。`partitioned_model.hpp` 显式取 base_link 下 TCP 和轴线；MoveIt group 雅可比经 FK 有限差分核对。独立 Python URDF 审计保存每组 q 的六根轴、轴上点、TCP 矩阵和雅可比误差，见 `artifacts/partitioned_20261125/model_audit.json`。当前默认 TCP 配置为 `[0,0,200,0,0,0]` mm/rad，对应保留已校准安装链的 URDF；不把 nominal 200 mm 再叠加到原有工具末端。模型/TCP 哈希见 `verified_source_binding.json`。本轮原生实验只验证这个 TCP；其他 TCP 需要重新运行模型与场景验证。
++
++## S5 的分区推导
++
++记实际 TCP 雅可比为 `[Jp; Jω]`，位置零空间的正交基为 Zp，Np=Zp Zpᵀ。从 `Jω Np` 的最小左奇异向量取得单位弱轴 w，E 的两列张成与 w 正交的旋转平面。它是**保持 TCP 位置后**剩余旋转能力的分区，不是完整六维雅可比弱向量的旋转截段。
++
++依次计算：
++
++1. `dq1 = Jp⁺ dx1`。
++2. `J2 = Eᵀ Jω`，`dq2 = dq1 + (J2 Np)⁺ (Eᵀ dxω − J2 dq1)`。
++3. 从 `[Jp/L; J2]` 的正交核构造 N2，`J3=wᵀ Jω`，在 `dq2` 上加入 `(J3 N2)⁺` 对应的残差修正。修正乘论文的三次平滑退出权重；近腕部奇异时降到零。
++
++伪逆仅保留超过绝对/相对秩阈值的奇异值；Np/N2 来自 SVD 正交核，不把阻尼矩阵当作严格投影。位置缩放 L 只用于无量纲指标和组合秩判定，位置逆映射恢复物理单位。第一、二级任务在各自边界附近使用 TR；中心差分同时更新 TCP、Np 和旋转平面，因此没有套用 MH250 的封闭公式。优先级等式是局部一阶性质，离散 Ruckig 指令必须再次检查。
++
++工程差异：TR 的恢复项分别乘 0.001 m/s、0.01 rad/s 与周期时间，零输入或零梯度时不产生自主漂移；这不是论文通用参数。TR 可改变原位置任务的局部路径，受 2 mm 路径界限约束，并不声称原位置任务永远零误差。姿态剩余误差只从当前原始目标重新计算，不累积为待执行积分量。
++
++w 与上一周期对齐符号，E 由上一切向基投影输运。近退化时谱隙不足、弱轴突变或保留平面退化会拒绝候选。已离开奇异带但姿态尚未恢复时，如新的弱方向不唯一则暂时保持上一恢复轴；最终检查仍使用这个选定平面，不能悄悄换成更容易通过的平面。恢复完成后回到完整位姿任务。
++
++## 比较前固定的条件
++
++固定控制周期 8 ms；原 6 ms 生成/验证预算不变。比较使用基准速度档 100 mm/s；历史其他速度档只用于故障定位，不混作本轮对照。三组使用相同初始姿态、输入、场景、工具、动态限制和最终 Guard。计划中的 A 为当前 legacy；B 为分区与退出；C 增加 TR。由于无法运行原 ROS 栈，已完成的原生 A_policy 仅代表原方向/停车策略加微分 SVD 逆解，**不是完整 KDL/Servo/DDS 基线**。
++
++实验容差在运行比较前固定：位置完成误差 2 mm，正常/严格姿态误差 0.002 rad；允许放宽时总误差 5°，保留旋转方向误差 0.01 rad，局部路径侧向偏差 2 mm。5°只为本组合成任务选择，绝非通用安全容差。最终关节 v/a/jerk 使用既有 Guard 及既有数值容差。姿态偏差增长限 0.08 rad/s，恢复限 0.05 rad/s。目标本身突变超界时必须报告不可行并连续停车，不能声称实际姿态瞬间满足新目标。
++
++数值参数：特征长度 0.5 m；秩阈值相对 1e-9 / 绝对 1e-10；位置尺度化最小奇异值 0.03，保留旋转最小奇异值 0.06；第三任务 0.03–0.12 平滑退出，退出滞回 0.16、连续 10 周期；单弱轴谱隙 0.01；腕部辅助夹角上限 0.4 rad。TR 操纵度边界/过渡宽度：位置 0.02/0.02，旋转平面 0.08/0.08；梯度阈值 1e-6，方向变化滤波 1e-8，差分步长 1e-5 rad。参数用于限制逆映射增益并提供数值裕度，尚非实机标定。
++
++实现前模型扫描补充：肘部平面三轴几何的正弦裕度 0.03、肩部 pitch 链相对 yaw 轴的径向投影距离 0.015 m 作为额外拒绝边界；多退化同时满足时报告 compound。它们是 S5 保守分类边界，最终仍检查任务谱。数值扫描与模型推导在 `model_audit.json`；不将 MH250 的球腕/肩部公式照搬。
++
++初次原生实验暴露了测试夹具未零初始化 q/v/a 的错误，原失败保留。另有较快穿越输入因既有碰撞缩放及跟随时常数导致保留旋转误差耗尽；原 0.12 rad / 4 s 输入和容差保持不变。另加独立标记的低带宽穿越（0.03 rad / 4 s）以检验受控通过的机制，不将其结果替代原输入的失败。
++
++## 当前验证限制
++
++修改前源文件哈希和压缩包：`artifacts/partitioned_20261125/baseline_manifest.json`、`baseline_source.tar.gz`。原离线检查通过。当前执行环境的网络限制使 ROS DDS 初始化出现 `getifaddrs: Operation not permitted`；原始日志保留为 `baseline_ros.log`，该次被中止，不能计为通过。原生测试和 ROS 测试的证据将分开记录。
++
++完整状态、数值对照、失败和待办见 [2026-11-25 交接](../outputs/handoffs/2026-11-25_partitioned_singularity.md)。新模式目前只允许显式 fake 实验；默认 legacy 未切换。旧日期的 ROS/硬件报告不覆盖本次改动。
++
++## 与现有控制链的衔接
++
++新求解器位于 `fixed_servo_node.cpp::task_command()`。只接受 Supervisor 授权的 `/v3/pose_target`；另只读订阅 `/v3/hand_requested_target`，按完全一致的消息时间戳配对。原始目标单独到达不能授权运动，配对缺失立即报告。身份和映射代次继续由原输入链及 `/v3/target_snapshot` 保留；本算法没有写回目标或锚点的接口。
++
++`legacy` 使用原 KDL/Servo 分支；新模式由分区微分求解器产生唯一 dq，再经 Servo JOINT_JOG 的碰撞/关节限制。不会先由新求解器求解、再被 KDL 覆盖。完整雅可比条件数仍记录，但准入改为位置/保留平面的可控裕度、几何退化分类、原始目标容差和最终候选检查。没有提高旧 17/30 阈值，也没有关掉碰撞保护。
++
++后续继续使用跟随误差调节、限位调节、原生 Ruckig、不可改写的 32 ms 指令队尾、完整停车包络和最终 Guard。从已接受 q/v/a 推进，测量反馈单独监测。对旧队列、平滑后段和停车样本检查原始目标 SO(3) 误差及保留任务裕度；对新段及停车额外检查局部路径和姿态变化率。实际姿态和桥接执行参考也直接对原始目标检查。碰撞验证仍是已有的离散模型检查，不是连续碰撞或实体停距证明。
++
++当操作者移动目标使已排队动作或实际姿态超界时，不可能瞬间恢复契约。新跟随候选被拒绝，连续制动仍有最高执行优先级；该制动的 `final_task_gate=0` 必须保留，不能计为任务完成。姿态超界、肩/肘/复合退化或局部无解时只报告 `needs_configuration_or_planning` 及既有 `/v3/planning_request` 接口，本轮不发送自动规划请求。
++
++Supervisor 仍是唯一命令拥有者。执行中的规划关节轨迹不经过本求解器。调整轨迹须走现有取消、停稳、暂停 Servo、重新规划/验证与独占执行流程。`auto_replan` 和规划接口默认均关闭。
++
++## 参数、启动及回退
++
++配置文件：`src/v3_moveit/config/partitioned_singularity.yaml`。方向规则当前只支持 `effective_rotation_weak_axis`，不接受任意世界轴替代分析结果。主要实验参数如下，其余数值见上述冻结条件。
++
++| 参数 | fake 默认值 | 意义 |
++|---|---:|---|
++| `allow_relaxation` | true | 只允许分析得到的低优先级旋转放宽 |
++| `max_orientation_error` | 0.08726646 rad（5°） | 相对原始目标的总姿态上限，仅合成任务容差 |
++| `strict_orientation_error` | 0.002 rad | 严格模式总误差与恢复完成阈值 |
++| `retained_orientation_error` | 0.01 rad | 保留平面误差上限 |
++| `relaxation_rate` / `recovery_rate` | 0.08 / 0.05 rad/s | 固定当前原始目标时，候选误差增长/恢复速率 |
++| `weak_drop` / `weak_full` / `weak_exit` | 0.03 / 0.12 / 0.16 | 第三级退出、完整权重和滞回退出裕度 |
++| `exit_cycles` | 10 | 连续 80 ms 满足退出条件 |
++| `path_tolerance` | 0.002 m | 新候选与停车相对局部位置任务线段的横向界限 |
++
++启动示例（新的证据目录必须不存在；此命令只选择 fake，不提供输入时不会产生跟随任务）：
++
++```bash
++cd /home/gq/projects_lgq/V3_moveit
++mkdir artifacts/partitioned_manual_review
++bash artifacts/stages_0_2_20261124/clean_ros.sh ros2 launch --noninteractive v3_moveit bringup.launch.py \
++  mode:=fake rviz:=false guarded_fake:=true guard_strict:=true fake_velocity_tracking:=true \
++  follow_tcp_mm_s:=100 singularity_method:=partitioned_tr \
++  guard_audit_path:=/home/gq/projects_lgq/V3_moveit/artifacts/partitioned_manual_review/guard.jsonl \
++  diagnostic_output:=/home/gq/projects_lgq/V3_moveit/artifacts/partitioned_manual_review/decisions
++```
++
++`singularity_method:=partitioned` 是 B；`partitioned_tr` 是 C。加 `strict_orientation:=true` 禁止放宽；`singularity_config:=绝对路径` 选择任务自己的容差配置。hardware 在 launch 和 C++ 两层拒绝新模式。桌面日常启动器未增加新模式默认选择。
++
++回退：先松 Grip，等待实际反馈及已发送命令停稳、队列无运动，再结束该 fake 会话，用新证据目录重新启动并设置 `singularity_method:=legacy`。策略和容差为启动参数，运行中参数修改被拒绝，不在运动中切换。回退旧算法不等于恢复整份冻结源代码。
++
++## 可复现验证命令
++
++所有命令在本工程根目录执行。清洁环境脚本将 ROS_HOME、TMPDIR、缓存及日志留在工程内。原生测试只使用 MoveIt 模型/FCL、Ruckig 和 Guard，不初始化 DDS 或 SDK；其 logger 的 null-context 警告是未建立 ROS 节点的结果。
++
++```bash
++bash artifacts/stages_0_2_20261124/clean_ros.sh python3 -B tools/verify_offline.py
++bash artifacts/stages_0_2_20261124/clean_ros.sh colcon build --packages-select v3_moveit --cmake-args -DCMAKE_BUILD_TYPE=Release
++bash artifacts/stages_0_2_20261124/clean_ros.sh cmake --build build/v3_moveit --target v3_partitioned_native_tests -j2
++mkdir artifacts/partitioned_native_review
++bash artifacts/stages_0_2_20261124/clean_ros.sh build/v3_moveit/v3_partitioned_native_tests \
++  src/v3_moveit artifacts/partitioned_native_review
++bash artifacts/stages_0_2_20261124/clean_ros.sh build/v3_moveit/v3_partitioned_native_tests \
++  src/v3_moveit artifacts/partitioned_native_review artifacts/partitioned_20261125/recorded_snapshots.json
++```
++
++原生进程成功退出表示数学断言、原生约束检查及运行结束；**不能用退出码代替 `comparison.csv` 的任务完成列**。已有失败记录保留，复跑使用新目录。100 mm/s 是现有档位名称，其关节上限为 10°/s、40°/s²、160°/s³。
++
++在能创建本机 UDP/DDS socket 的环境补跑以下命令，本轮均不能记为已通过：
++
++```bash
++bash artifacts/stages_0_2_20261124/clean_ros.sh bash tools/verify_ros.sh
++bash artifacts/stages_0_2_20261124/clean_ros.sh python3 -B tools/fixed_servo_ros_test.py \
++  --case pure_servo --smooth-follow --singularity-method partitioned_tr --output artifacts/partitioned_ros_review
++bash artifacts/stages_0_2_20261124/clean_ros.sh python3 -B tools/stage3_ros_test.py \
++  --singularity-method partitioned_tr --output artifacts/partitioned_handoff_review
++```
++
++这些入口覆盖正常 ROS 跟随/既有取消与交接流程；它们还不能替代带初始腕部姿态和相同逐帧输入的完整 A/B/C 集成实验。后者仍须建立真实 ROS 夹具并记录完整决策流，包含断流、松 Grip、反复进出阈值和恢复时间，不得用原生静态检查补写成闭环通过。
++
++## 诊断解释
++
++`/v3/decision_diagnostics` 在原有有界异步记录中增加任务分区、弱轴、完整/尺度化条件数、各级裕度、TR 修正、弱度趋势、求解耗时、原始/桥接/求解参考/实际/最终接受 TCP、候选 gate 和最终 task gate。现有关节候选、平滑结果、最终接受结果、碰撞/限位/跟随保护与周期耗时继续保留。身份由同时间戳的 `/v3/target_snapshot` 关联。
++
++`/v3/follow_governor` 增加 `normal_tracking`、`orientation_limited`、`task_infeasible`、`recovering`；操作界面通过现有诊断映射显示，硬故障优先。黄色请求目标仍由原输入链绘制，青色桥接执行参考和实际 TCP 保持独立；内部求解参考记录在诊断中，没有冒充黄色目标。UI 映射测试通过，实时 ROS/Quest 显示尚未验收。
+--- a/docs/stage3_fake_planning.md
++++ b/docs/stage3_fake_planning.md
+@@ -1,6 +1,8 @@
+ # 阶段 3：停稳后规划与关节执行
+ 
+ 本功能目前只用于明确选择的 fake 实验，基准速度配置为 100 mm/s。用户已确认先完成此范围的仿真验收；实机场景继续禁用规划。默认 `planning_interface_enabled=false`、`auto_replan=false`，日常 Servo 跟随不自动进入新模式。
++
++2026-11-25 的 `partitioned` / `partitioned_tr` 只改变 Servo 拥有控制权时的局部候选生成；已经验证并执行的关节轨迹不被修改。局部失败通过诊断报告需要构型调整/规划，不自动调用请求服务。既有取消、停稳、重新验证和独占执行流程保持。`tools/stage3_ros_test.py --singularity-method partitioned_tr` 已预留新模式交接验证入口，但本轮 ROS 网络权限阻塞，尚未通过该组合的集成验收；旧版通过记录不能覆盖新组合。见 [最新交接](../outputs/handoffs/2026-11-25_partitioned_singularity.md)。
+ 
+ ## 场景范围
+ 
+--- a/docs/teleop_control_flow.md
++++ b/docs/teleop_control_flow.md
+@@ -48,7 +48,9 @@
+ 
+ 恢复结束还需一次回执：Servo 报告带产生时间的 ready，桥接器收到后原样回传，Supervisor 只在确认这条消息产生于恢复服务完成之后才退出 RESUMING。不能只看恢复服务成功，也不能把排队旧消息的接收时间当成新的就绪时间。
+ 
+-`fixed_servo_node.cpp` 保留 KDL、MoveIt Servo 和原生 Ruckig。阅读顺序是：
++`fixed_servo_node.cpp` 的默认 legacy 分支保留 KDL、MoveIt Servo 和原生 Ruckig。2026-11-25 新增显式 fake 的 `partitioned` / `partitioned_tr` 分支：在 `task_command()` 用有效任务雅可比产生 dq，再使用 Servo JOINT_JOG 的碰撞/关节限制；此分支不再由 KDL 重新覆盖逆解。后续 Ruckig、指令队列、场景和最终 Guard 继续共用。原始目标只读按时间戳配对，新的 task gate 检查位置/保留旋转可控性及相对原始目标的绝对姿态容差。详见 [方法、启动与回退](partitioned_singularity.md)。本轮 ROS 闭环验证尚被环境阻塞。
++
++阅读顺序是：
+ 
+ ```text
+ on_state()
+@@ -62,7 +64,7 @@
+ 
+ 这里的 `q/v/a` 分别是关节角、角速度、角加速度。`tail_` 是已经排队指令的末端，`measured_q_` 是实测位置。新动作必须从队尾连续接上，不能用实测角度覆盖队尾来“消除误差”。控制周期为 8 ms，显式队列为 32 ms；32 ms 不是机械臂实际停距保证。
+ 
+-`following_governor.hpp` 提前考虑实测误差、误差增长和停车余量。1.5°、4°是预测范围的调节阈值，不能显示成当前实测误差；最终 5°保护独立保留。`joint_limit_governor.hpp` 在原有关节软余量前减速，允许已经接近边界的关节向内退出。`singularity_guard.hpp` 检查奇异区方向与停车范围。它们都不应通过调大阈值来掩盖未定位的停机或缓慢问题。
++`following_governor.hpp` 提前考虑实测误差、误差增长和停车余量。1.5°、4°是预测范围的调节阈值，不能显示成当前实测误差；最终 5°保护独立保留。`joint_limit_governor.hpp` 在原有关节软余量前减速，允许已经接近边界的关节向内退出。`singularity_guard.hpp` 在 legacy 中检查完整雅可比方向与停车范围；新分区模式使用 `partitioned_task.hpp` 对所保留任务及最终段/完整停车包络检查，完整条件数保留为诊断。它们都不应通过调大阈值来掩盖未定位的停机或缓慢问题。
+ 
+ ## 黄色请求球为什么不一定与 TCP 重合
+ 
+--- a/outputs/handoffs/2026-11-25_partitioned_singularity.md
++++ b/outputs/handoffs/2026-11-25_partitioned_singularity.md
+@@ -0,0 +1,97 @@
++# 2026-11-25：任务优先级与选择性姿态放宽
++
++唯一工程：`/home/gq/projects_lgq/V3_moveit`。承接 `2026-11-24_stages_0_3.md`，本轮没有连接或驱动机械臂真机。默认仍为 legacy；新方法只可显式选择 fake，不能据本报告切换硬件。
++
++## 结论与完成范围
++
++已实现指定论文的递归任务优先级、第三级平滑退出及前两级任务重构，并按 S5 非球腕运动学构造有效旋转任务。原生实验显示：保留五维任务仍可控时，可以继续做位置任务，并在低带宽输入下受控通过腕部奇异；退出奇异带后恢复完整位姿跟随。它不表示通过期间六维任务始终可控，也不保证较快输入、肩/肘退化、碰撞或容差耗尽时仍能跟随。
++
++| 层次 | 本轮状态 | 证据/边界 |
++|---|---|---|
++| 离线 | 通过 | `verify_offline.py` 37 项、65 个 FK 配置；Supervisor 70、输入 7、规划 12、目标 6、诊断 4、launch 4、UI 映射 2 项回归 |
++| 构建 | 通过 | Release colcon 及原生测试 target；build/install 的生产 ELF Build ID 一致 |
++| 原生仿真 | 已完成，含明确失败任务 | 实际 URDF/SRDF、FCL 场景、分区求解器、Ruckig、跟随/限位调节和 Guard；任务完成与时序分别统计 |
++| ROS 闭环 | **未通过验收：环境阻塞** | `verify_ros.sh` 出现 `getifaddrs: Operation not permitted`；新模式入口创建本机 UDP socket 即 PermissionError |
++| 实机 | **未进行** | 无硬件授权，本轮未连接、未发送运动指令 |
++
++不能把原生仿真替代完整 Servo/KDL、DDS、Supervisor、控制器和 Quest 集成。完整旧方案 A 与新方案 B/C 的 ROS 比较仍未完成。本轮原生 A_policy 使用旧方向/停车判据及微分 SVD 逆解，仅用于隔离旧判据的影响；不是原有 KDL/Servo 整栈基线。
++
++## 问题—方法—证据—结论
++
++| 问题 | 方法 | 证据 | 结论 |
++|---|---|---|---|
++| 完整条件数约 29 挡住可执行方向 | 使用保持位置后的有效旋转雅可比分区，最终检查保留五维任务 | 历史受限 q 的合成 +10 mm 输入，对照 CSV | 部分位置任务可继续；不再仅由完整条件数判死 |
++| S5 与论文 MH250 运动学不同 | 用实际 base_link/TCP、SVD 正交核和随构型变化的旋转平面 | `model_audit.json`、`native_model.csv`、841 个初始数学断言 | J4/J6 平行时轴线仍相隔约 113.94 mm；不能照搬球腕 frame 4 |
++| 弱旋转任务在腕部奇异处不可实现 | 第三级三次退出，保留位置和另外两个旋转分量 | q5=0/π 精确姿态数学检查、两侧低带宽穿越 | 受控通过成立于所保留任务；不等于完整六维可控 |
++| 前两级任务趋近其退化边界 | 数值模型梯度与论文 TR 三滤波，有界工程恢复项 | `tr_ablation.txt` | 单步消融减少向退化方向的推进；尚无 TR 提高闭环完成率的独立证据 |
++| 内部参考接近 TCP 掩盖原始目标积压 | 直接检查原始目标与实际/参考/候选/停车姿态 | 482 个真实日志快照静态复核 | 457 个已超总姿态实验容差，22 个超保留旋转容差；不能靠内部 1° 参考宣称可行 |
++| 放宽后恢复导致追赶 | 原始目标不改写；内部残差逐周期重算、恢复限速与滞回 | 长路径退出/恢复实验、最终 q/v/a 连续性检查 | 在合成低带宽案例验证恢复；真实输入抖动和反复边界进出仍待 ROS 集成 |
++| 局部算法与规划争夺执行权 | 继续复用唯一 Supervisor、停稳暂停与独占轨迹执行 | 既有状态机回归；新模式 ROS 入口已提供 | 接口已衔接；新组合的真实 ROS 取消/交接尚未验收 |
++
++论文机制、S5 推导、坐标/尺度、参数依据及代码对应见 [方法与使用说明](../../docs/partitioned_singularity.md)。没有把几何轴角本身当作奇异证明，也没有宣称六轴非冗余机器人在固定完整位姿时有任意构型自由度。
++
++## 数值结果
++
++可直接复查的完整表为 [comparison_report.md](../../artifacts/partitioned_20261125/comparison_report.md)，机器可读结果为 [validation_summary.json](../../artifacts/partitioned_20261125/validation_summary.json)。固定条件为 100 mm/s 档、8 ms、32 ms 队列延迟、相同模型/场景/输入与 Guard。位置完成容差 2 mm，严格姿态 0.002 rad；允许放宽的合成任务总姿态 5°、保留旋转 0.01 rad，未按结果放宽。
++
++最终原生实验共 42 次运行，数学/动力学/连续性断言无异常；下表为任务结果，包含本应拒绝或未跟上的输入。
++
++| 场景 | A_policy 末端位置误差 | B/C 结果 | C 最大姿态误差 |
++|---|---:|---|---:|
++| 正常区位置＋姿态 | <0.001 mm | 完成，<0.001 mm | 0.0560° |
++| 历史 q、合成 +10 mm | 10.000 mm | 完成，<0.001 mm | 0.0200° |
++| q5=0 保留位置任务 | 9.993 mm | 完成，<0.001 mm | 0.6430° |
++| 0°低带宽穿越 | 9.534 mm | 完成，<0.001 mm | 0.1679° |
++| 180°低带宽穿越 | 9.534 mm | 完成，<0.001 mm | 0.1679° |
++| 穿越后退出与恢复 | 141.816 mm | 完成，<0.001 mm | 0.1702° |
++| 原较快 0°穿越 | 38.116 mm | 未完成，28.698 mm | 5.1754° |
++| 原反向输入 | 30.197 mm | 未完成，2.874 mm | 7.3504° |
++| 弱轴容差耗尽 | 0.011 mm | 拒绝/未完成，位置<0.001 mm | 8.0214° |
++| 严格姿态弱轴请求 | 0.050 mm | 拒绝/未完成，位置<0.001 mm | 1.1459° |
++
++A_policy 为 3/14，B 和 C 为 9/14 功能完成。历史姿态合成位置任务的最长位置停滞由 6.848 s 降为 0；成功低带宽穿越的峰值位置误差约 0.931 mm。扩展恢复案例在 30.376 s 进入恢复、45.512 s 恢复完整任务，恢复状态持续 15.136 s；进入/退出共 2 次状态切换，无反复切换。该时间包含目标仍在移动的过程。
++
++C 的原生循环 P95/P99 为 2.339/4.904 ms，最大 5.741 ms，超过 6 ms 为 0 次。A_policy 本次有 4 次超过 6 ms；时序与任务完成分列。上述是原生模型循环，不是 ROS 回调或实时保证。C 命令节点的最大 v/a/jerk 为 0.065999 rad/s、0.408861 rad/s²、2.792527 rad/s³，均在既有约束内；q/v/a 接缝差记录为 0（核验容差 1e−8）。
++
++最终证据目录：`artifacts/partitioned_20261125/native_final_verified/`。所有场景的奇异裕度、保留/弱方向误差、P95/P99、恢复状态及拒绝次数在 CSV/JSON 中。位置停滞统计不含纯姿态停滞；该部分需结合拒绝原因判断，尚不能声称已测完整任务停滞时长。
++
++统计包含不可实现的弱方向请求及超容差输入，不能将总完成比例当作现场成功率。B/C 的腕部实验相同，是因为前两级 TR 在这些状态未触发；定向 TR 消融使用同一 S5 构型和向内任务，m1 的一阶变化由约 −1.10290e−4 降为 −1.25628e−6，向退化方向的推进减少约 98.86%，位置任务修正约 9.886 μm。它仍不是一次完整路径绕障/避奇异成功的证明。
++
++快速穿越原输入（0.12 rad / 4 s）保留失败；低带宽穿越（0.03 rad / 4 s）作为独立案例，未替代原失败。扩展恢复实验为 q5 从 −0.015 到 +0.435 rad、60 s 平滑移动后保持 4 s；其输入和验收条件在首次执行前记录于 `extended_cases_contract.json`。正常位姿联合任务为 10 mm 平移与 0.01 rad 旋转，严格模式。
++
++当原始目标在停车后继续移动，实际姿态不可能一直处于新目标的 5° 管道内。负例中出现约 5.18°、7.35°、8.02° 的总误差，分别保留为跟随失败/容差耗尽；此时新跟随候选被拒绝，连续安全制动不算任务完成。不能用这些结果宣称“任意输入始终满足姿态上限”。
++
++## 历史记录和覆盖缺口
++
++`artifacts/operator_sessions/20261125T015154_883224Z/follow_diagnostics.jsonl` 提供 482 个目标/关节快照，其中 468 个不同原始时间戳。记录间隔中位数约 80 ms，最大约 2.6 s；不能补造为原始 72 Hz 手柄流或连续 8 ms 控制回放。静态探针保留原始时间戳，分别计算命令 FK、测量 FK 和执行参考误差，没有生成已接受运动。
++
++末个快照 q5≈172.36°、完整条件数≈29；原始目标对实际姿态误差约 37.05°，内部执行参考对命令姿态仅约 1°，原始目标与执行参考本身约差 36.05°。该快照在本轮 5° 合成容差下不可行，必须明确报告需要构型调整/规划或由操作者改变请求，不能默默改变目标。
++
++| 用户要求的场景 | 已有证据 | 尚缺的证据 |
++|---|---|---|
++| 正常区完整位姿、0/π 两侧、保留/弱方向 | 数学检查及原生闭环 | 同输入的完整 ROS A/B/C |
++| 严格模式和容差耗尽 | 数学、原生失败记录 | 真实 Quest UI 及闭环交互 |
++| 接近、退出、反向 | 原生正向/恢复及保留的反向失败；弱轴连续性检查 | 反复阈值进出的 ROS 防抖、恢复统计 |
++| 肩、肘、复合退化 | 实际模型几何及任务谱的静态分类检查 | 持续接近这些区域的完整闭环 |
++| 碰撞/限位与腕部奇异叠加 | 实际 FCL 障碍注入、关节限位方向检查；全程原生场景/停车检查 | 同步 ROS 场景变化与最终后端写入 |
++| 松 Grip、断流、取消、恢复、规划交接 | 原生需求暂停/恢复；既有输入与规划状态机回归 | 新算法组合的 ROS 集成；原生暂停不等于 Grip 验收 |
++| 历史故障姿态及真实输入 | 原姿态 + 明确合成输入；482 个稀疏真实快照 | 完整原始流不可恢复，需要新录制，不能虚构 |
++
++## 修改与接续
++
++| 文件 | 作用 |
++|---|---|
++| `src/v3_moveit/include/v3_moveit/partitioned_task.hpp`、`partitioned_model.hpp` | 分区/TR/数值与误差检查、S5 模型适配 |
++| `src/v3_moveit/cpp/fixed_servo_node.cpp` | 唯一局部候选、原始目标配对、最终段和停车检查、启动时回退策略 |
++| `src/v3_moveit/config/partitioned_singularity.yaml`、`launch/bringup.launch.py` | fake 专用模式、实验容差、严格姿态参数 |
++| `decision_diagnostics.hpp`、`tools/operator_servo_diagnostics.py` | 候选与最终 gate、分区/误差/耗时及四种 UI 状态 |
++| `tools/partitioned_native_tests.cpp`、`src/v3_moveit/CMakeLists.txt` | 无 DDS 的模型、FCL、Ruckig、Guard 原生实验 |
++| `tools/fixed_servo_ros_test.py`、`stage3_ros_test.py` | 新模式 ROS 验证入口 |
++| `tools/operator_launch_tests.py`、`operator_xr_tests.py` | fake-only 准入及 UI 状态回归 |
++| README、CONTINUE、控制流程、阶段 3 说明、本说明 | 当前状态、方法与后续验证入口 |
++
++启动、严格模式、参数和可复现命令集中在 [使用说明](../../docs/partitioned_singularity.md)。回退必须松 Grip、确认命令/反馈停稳并结束会话，然后重新启动 `singularity_method:=legacy`；不支持运动中切换。新模式不会自动重新规划或改写已经执行中的关节轨迹。
++
++证据根目录为 `artifacts/partitioned_20261125/`。`baseline_source.tar.gz` 和 `baseline_manifest.json` 冻结修改前源码；`verified_source_binding.json` 绑定生产源码与 build/install ELF Build ID。各次失败及测试夹具修复前结果均保留：首次未零初始化测试状态、串行场景检查耗时、原生停车时间戳未按生产规则采样产生的假 jerk 尖峰，都不能混入最终证据。最后一次原生检查使用纳秒时间戳去重后再采样，并统计周期内部保留节点的 v/a/jerk 及 q/v/a 接缝；不是只看周期端点。
++
++下一步先在允许本机 UDP/DDS 的执行环境补跑 `verify_ros.sh` 与新模式跟随、取消/规划交接，再建立相同初始腕部姿态的 ROS A/B/C 回放夹具。保留 5° 为实验容差，真实任务的姿态要求未确定前不扩大该参数，不启用硬件。默认场景仍只有 floor proxy，未建立实体实验台、第二台机械臂及活动手指完整碰撞包络。
+--- a/src/v3_moveit/CMakeLists.txt
++++ b/src/v3_moveit/CMakeLists.txt
+@@ -121,6 +121,11 @@
+ ament_target_dependencies(v3_singularity_governor_tests rclcpp moveit_core moveit_servo pluginlib)
+ target_link_libraries(v3_singularity_governor_tests ruckig::ruckig yaml-cpp)
+ 
++add_executable(v3_partitioned_native_tests EXCLUDE_FROM_ALL ../../tools/partitioned_native_tests.cpp)
++target_include_directories(v3_partitioned_native_tests PRIVATE include)
++ament_target_dependencies(v3_partitioned_native_tests moveit_core)
++target_link_libraries(v3_partitioned_native_tests ruckig::ruckig yaml-cpp)
++
+ add_executable(v3_joint_limit_governor_tests EXCLUDE_FROM_ALL ../../tools/joint_limit_governor_tests.cpp)
+ target_include_directories(v3_joint_limit_governor_tests PRIVATE include)
+ ament_target_dependencies(v3_joint_limit_governor_tests moveit_core moveit_servo)
+--- a/src/v3_moveit/config/partitioned_singularity.yaml
++++ b/src/v3_moveit/config/partitioned_singularity.yaml
+@@ -0,0 +1,25 @@
++# Synthetic fake experiment tolerances, NOT physical task qualification.
++# Select legacy / partitioned / partitioned_tr at launch; no live switch.
++allow_relaxation: true
++direction_rule: effective_rotation_weak_axis
++max_orientation_error: 0.08726646259971647
++strict_orientation_error: 0.002
++retained_orientation_error: 0.01
++relaxation_rate: 0.08
++recovery_rate: 0.05
++path_tolerance: 0.002
++characteristic_length: 0.5
++position_sigma_floor: 0.03
++retained_sigma_floor: 0.06
++weak_drop: 0.03
++weak_full: 0.12
++weak_exit: 0.16
++exit_cycles: 10
++weak_gap: 0.01
++wrist_angle: 0.4
++position_boundary: 0.02
++position_width: 0.02
++rotation_boundary: 0.08
++rotation_width: 0.08
++elbow_floor: 0.03
++shoulder_floor: 0.015
+--- a/src/v3_moveit/cpp/fixed_servo_node.cpp
++++ b/src/v3_moveit/cpp/fixed_servo_node.cpp
+@@ -79,7 +79,7 @@
+ //
+ // 阅读顺序：on_state() → next_interval() → validate_interval_and_stop() → publish_window()。
+ // 数据分工：pose_ 是允许执行的 TCP 目标；tail_/window_ 是不可回写的已排队指令；
+-// measured_q_ 是实测关节反馈。显示用的原始手柄请求不进入本节点。
++// measured_q_ 是实测关节反馈。分区实验只读配对的原始请求以检查绝对姿态容差。
+ // 仿真和实机共用这条算法链；区别由 ros2_control 后端提供，不在这里写两套跟随逻辑。
+ #include "v3_moveit/decision_diagnostics.hpp"
+ #include "v3_moveit/joint_stop_profile.hpp"
+@@ -88,6 +88,8 @@
+ #include "v3_moveit/following_governor.hpp"
+ #include "v3_moveit/joint_limit_governor.hpp"
+ #include "v3_moveit/singularity_guard.hpp"
++#include "v3_moveit/partitioned_task.hpp"
++#include "v3_moveit/partitioned_model.hpp"
+ #include "v3_moveit/servo_interval.hpp"
+ #include "v3_moveit/sampled_robot_state.hpp"
+ #include "v3_moveit/servo_scene_validation.hpp"
+@@ -123,6 +125,32 @@
+     governor_enabled_=node_->get_parameter_or<bool>("following_governor",true);
+     const auto mode=node_->get_parameter_or<std::string>("runtime_mode","");
+     if(mode!="fake"&&mode!="hardware")throw std::runtime_error("runtime_mode must be fake or hardware");
++    task_method_=node_->get_parameter_or<std::string>("singularity_method","legacy");
++    if(task_method_!="legacy"&&task_method_!="partitioned"&&task_method_!="partitioned_tr")
++      throw std::runtime_error("unknown singularity method");
++    task_enabled_=task_method_!="legacy";
++    if(task_enabled_&&mode!="fake")throw std::runtime_error("partitioned method is a fake-only experiment");
++    if(task_enabled_&&!velocity_tracking_)throw std::runtime_error("partitioned method requires continuous velocity tracking");
++    PartitionedConfig tc;tc.reconstruction=task_method_=="partitioned_tr";
++    tc.allow_relaxation=node_->get_parameter_or<bool>("partitioned.allow_relaxation",true);
++    if(node_->get_parameter_or<std::string>("partitioned.direction_rule","effective_rotation_weak_axis")!="effective_rotation_weak_axis")
++      throw std::runtime_error("unsupported relaxation direction rule");
++#define TASK_PARAM(field) tc.field=node_->get_parameter_or<double>("partitioned." #field,tc.field)
++    TASK_PARAM(max_orientation_error);TASK_PARAM(strict_orientation_error);TASK_PARAM(retained_orientation_error);
++    TASK_PARAM(relaxation_rate);TASK_PARAM(recovery_rate);TASK_PARAM(path_tolerance);TASK_PARAM(characteristic_length);
++    TASK_PARAM(position_sigma_floor);TASK_PARAM(retained_sigma_floor);TASK_PARAM(weak_drop);TASK_PARAM(weak_full);
++    TASK_PARAM(weak_exit);TASK_PARAM(weak_gap);TASK_PARAM(wrist_angle);TASK_PARAM(position_boundary);
++    TASK_PARAM(position_width);TASK_PARAM(rotation_boundary);TASK_PARAM(rotation_width);
++    TASK_PARAM(elbow_floor);TASK_PARAM(shoulder_floor);
++#undef TASK_PARAM
++    tc.exit_cycles=node_->get_parameter_or<int>("partitioned.exit_cycles",tc.exit_cycles);
++    tc.validate();task_solver_=PartitionedTask(tc);
++    task_parameters_=node_->add_on_set_parameters_callback([](const std::vector<rclcpp::Parameter>& parameters){
++      rcl_interfaces::msg::SetParametersResult result;result.successful=true;
++      for(const auto& p:parameters)if(p.get_name()=="singularity_method"||p.get_name().rfind("partitioned.",0)==0){
++        result.successful=false;result.reason="startup-only task policy; stop, confirm commanded/measured rest, then relaunch";break;
++      }return result;
++    });
+     if(mode=="hardware"&&!governor_enabled_)throw std::runtime_error("feedback governor cannot be disabled on hardware");
+     const auto tcp_mm_s=node_->get_parameter_or<int64_t>("follow_tcp_mm_s",Guard::baseline_tcp_mm_s);
+     generated_guard_.set_follow_speed(tcp_mm_s);
+@@ -193,6 +221,10 @@
+       "/arm_controller/controller_state",rclcpp::QoS(16).reliable(),[this](const StateMessage::ConstSharedPtr msg){on_state(*msg);});
+     pose_sub_=node_->create_subscription<geometry_msgs::msg::PoseStamped>(params_.pose_command_in_topic,1,
+       [this](const geometry_msgs::msg::PoseStamped::ConstSharedPtr msg){if(!failed_&&!paused_){pose_=*msg;pose_receipt_=Clock::now();}});
++    if(task_enabled_)raw_pose_sub_=node_->create_subscription<geometry_msgs::msg::PoseStamped>("/v3/hand_requested_target",32,
++      [this](const geometry_msgs::msg::PoseStamped::ConstSharedPtr msg){
++        if(!failed_&&!paused_){raw_poses_.push_back(*msg);while(raw_poses_.size()>32)raw_poses_.pop_front();}
++      });
+     switch_service_=node_->create_service<moveit_msgs::srv::ServoCommandType>("~/switch_command_type",
+       [this](const std::shared_ptr<moveit_msgs::srv::ServoCommandType::Request> request,
+              std::shared_ptr<moveit_msgs::srv::ServoCommandType::Response> response){
+@@ -326,6 +358,31 @@
+     decision_.condition=condition_;decision_.status=static_cast<int>(status_);decision_.stopping=stopping_;
+     decision_.after_q=tail_.position;decision_.after_v=tail_.velocity;decision_.after_a=tail_.acceleration;
+     decision_.measured_q=measured_q_;decision_.command_q=command_q_;
++    decision_.partitioned=task_enabled_;
++    if(task_enabled_){
++      std::strncpy(decision_.task_reason.data(),task_reason(task_reason_),decision_.task_reason.size()-1);
++      const auto& t=task_solution_;const auto& d=t.partition;
++      decision_.position_sigma=d.position_sigma;decision_.retained_sigma=d.retained_sigma;decision_.weak_sigma=d.weak_sigma;
++      decision_.scaled_condition=d.scaled_condition;decision_.task_low_weight=t.low_weight;decision_.task_weak_trend=t.weak_trend;
++      decision_.task_m1=d.m1;decision_.task_m2=d.m2;decision_.task_weak_gap=d.gap;
++      decision_.task_elbow_sine=d.elbow_sine;decision_.task_shoulder_distance=d.shoulder_distance;
++      decision_.task_position_correction=t.position_correction;decision_.task_rotation_correction=t.rotation_correction;
++      decision_.task_active=t.active;decision_.task_recovering=t.recovering;decision_.task_transitions=t.transitions;
++      for(int i=0;i<3;++i)decision_.relaxation_axis[i]=d.weak[i];
++      if(task_raw_&&pose_){
++        auto pack=[](const Eigen::Isometry3d& p){const Eigen::Quaterniond r(p.linear());
++          return std::array<double,7>{p.translation().x(),p.translation().y(),p.translation().z(),r.x(),r.y(),r.z(),r.w()};};
++        const auto actual=task_sample(measured_q_).pose;
++        const auto reference=v3_servo::poseFromPoseStamped(*pose_).pose;
++        decision_.raw_pose=pack(*task_raw_);decision_.execution_reference=pack(reference);decision_.actual_tcp=pack(actual);
++        decision_.accepted_tcp=pack(task_sample(tail_.position).pose);
++        decision_.solver_reference=pack(task_solver_reference_);
++        const Eigen::Vector3d error=task_log(task_raw_->linear()*actual.linear().transpose());
++        decision_.raw_actual_error_rad=error.norm();decision_.raw_actual_error_m=(task_raw_->translation()-actual.translation()).norm();
++        decision_.raw_reference_error_rad=task_log(task_raw_->linear()*reference.linear().transpose()).norm();
++        decision_.relaxed_error_rad=d.weak.dot(error);set_robot_state();
++      }
++    }
+     decision_.vmax=vmax_;decision_.amax=amax_;decision_.jmax=jmax_;
+     for(size_t i=0;i<64;++i){v3_servo::CollisionObservation next;
+       if(!servo_->popCollisionObservation(next))break;collision_observation_=next;}
+@@ -352,6 +409,7 @@
+     for(int i=-1;i<=4;++i){auto p=tail_;p.time_ns+=i*tick_ns;window_.push_back(p);}
+     tail_=window_.back();generated_guard_.reset(command_q_);
+     following_governor_=FollowingGovernor{};
++    task_solver_.reset();task_solution_=TaskSolution{};task_reason_=TaskReason::None;
+     reset_ruckig(tail_);stopping_=false;initialized_=true;
+     publish_window();
+   }
+@@ -381,6 +439,74 @@
+   }
+   double condition(const Joints& q){
+     return singularity_condition(*robot_state_,group_,q);
++  }
++  TaskSample task_sample(const TaskQ& q){
++    return s5_task_sample(*robot_state_,group_,q);
++  }
++  TaskSample task_sample(const Joints& q){return task_sample(TaskQ(Eigen::Map<const TaskQ>(q.data())));}
++  bool pair_raw_target(){
++    task_raw_.reset();
++    if(!pose_fresh()||pose_->header.frame_id!="base_link")return false;
++    for(auto it=raw_poses_.rbegin();it!=raw_poses_.rend();++it){
++      if(stamp_ns(it->header.stamp)!=stamp_ns(pose_->header.stamp))continue;
++      auto raw=v3_servo::poseFromPoseStamped(*it);
++      if(raw.frame_id!="base_link"||!v3_servo::isValidCommand(raw))return false;
++      task_raw_=raw.pose;return true;
++    }return false;
++  }
++  v3_servo::KinematicState task_command(const v3_servo::PoseCommand& command){
++    const auto begin=Clock::now();task_anchor_=task_sample(tail_.position);
++    TaskQ step;step.head<3>()=command.pose.translation()-task_anchor_.pose.translation();
++    step.tail<3>()=task_log(command.pose.linear()*task_anchor_.pose.linear().transpose());
++    // Separate physical units, then a common joint-rate scale preserves the
++    // hierarchy. Upstream JOINT_JOG still owns collision and joint limiting.
++    step.head<3>()*=std::min(1.,params_.scale.linear*.008/std::max(step.head<3>().norm(),1e-12));
++    step.tail<3>()*=std::min(1.,params_.scale.rotational*.008/std::max(step.tail<3>().norm(),1e-12));
++    task_solution_=task_solver_.solve(Eigen::Map<const TaskQ>(tail_.position.data()),step,.008,
++      [this](const TaskQ& q){return task_sample(q);},task_log(task_raw_->linear()*task_anchor_.pose.linear().transpose()).norm());
++    task_reason_=task_solution_.reason;
++    if(task_reason_==TaskReason::None){
++      const auto& cfg=task_solver_.config();
++      task_reason_=task_pose_check(task_sample(measured_q_),*task_raw_,task_anchor_,task_solution_.partition,cfg,0.,false,false);
++      // Also check the bridge's executable reference against the raw target.
++      TaskSample reference;reference.pose=v3_servo::poseFromPoseStamped(*pose_).pose;
++      if(task_reason_==TaskReason::None)task_reason_=task_pose_check(reference,*task_raw_,task_anchor_,task_solution_.partition,cfg,0.,false);
++    }
++    std::vector<double> velocity(6,0.);
++    if(task_reason_==TaskReason::None){
++      double scale=1.;for(size_t i=0;i<6;++i)scale=std::min(scale,vmax_[i]*.008/std::max(std::abs(task_solution_.delta[i]),1e-12));
++      for(size_t i=0;i<6;++i)velocity[i]=scale*task_solution_.delta[i]/.008;
++      task_solver_reference_=task_sample(TaskQ(Eigen::Map<const TaskQ>(tail_.position.data())+scale*task_solution_.delta)).pose;
++    }
++    set_robot_state();
++    singular_limited_=task_solution_.low_weight<.999||task_reason_!=TaskReason::None;
++    recovering_=task_solution_.recovering;
++    decision_.task_solve_us=seconds(Clock::now()-begin)*1e6;
++    servo_->setCommandType(v3_servo::CommandType::JOINT_JOG);
++    auto raw=servo_->getNextJointState(robot_state_,v3_servo::JointJogCommand{names_,velocity});
++    servo_->setCommandType(v3_servo::CommandType::POSE);return raw;
++  }
++  bool task_motion_allowed(const std::vector<Point>& interval,const JointStopProfile& stop){
++    if(!task_raw_){task_reason_=TaskReason::RawTargetUnavailable;return false;}
++    const auto& cfg=task_solver_.config();
++    auto check=[&](const Joints& q,double t,bool path_check=true){
++      const auto sample=task_sample(q);
++      const auto d=task_margins(sample,cfg,task_solution_.partition);
++      TaskReason reason=task_admission(d,cfg,cfg.allow_relaxation);
++      if(reason==TaskReason::None)reason=task_pose_check(sample,*task_raw_,task_anchor_,task_solution_.partition,cfg,t,
++        task_solution_.active||task_solution_.low_weight<1.,path_check);
++      if(reason!=TaskReason::None){task_reason_=reason;return false;}return true;
++    };
++    bool ok=true;
++    // The old queued horizon is immutable but rechecked against the current
++    // goal. A changed goal can be infeasible; never relabel it as satisfied.
++    for(const auto& p:window_)if(p.time_ns>=state_stamp_+tick_ns)ok=check(p.position,0.,false)&&ok;
++    for(const auto& p:interval)ok=check(p.position,p.time_ns*1e-9)&&ok;
++    for(double t:stop.validation_times()){
++      Joints q,v,a;if(!stop.sample_at(t,q,v,a))throw std::runtime_error("invalid partitioned stop sample");
++      ok=check(q,.008+t)&&ok;
++    }
++    set_robot_state();return ok;
+   }
+   JointStopProfile brake_from(const Point& p)const{
+     JointStopProfile stop;
+@@ -541,6 +667,8 @@
+     set_robot_state();
+     decision_.fresh=pose_fresh();decision_.target_stamp_ns=pose_?stamp_ns(pose_->header.stamp):0;
+     bool follow=decision_.fresh&&!stopping_;
++    task_reason_=TaskReason::None;
++    if(task_enabled_&&follow&&!pair_raw_target()){task_reason_=TaskReason::RawTargetUnavailable;follow=false;}
+     condition_=condition(tail_.position);set_robot_state();
+     singular_limited_=false;hard_limited_=false;recovering_=false;feedback_scale_=1.;
+     joint_limited_=stopping_&&joint_limited_;
+@@ -550,7 +678,8 @@
+     if(follow){
+       servo_->setCommandType(v3_servo::CommandType::POSE);
+       const auto command=tracking_pose_command();
+-      if(condition_>=params_.lower_singularity_threshold)raw=directional_command(command);
++      if(task_enabled_){raw=task_command(command);if(task_reason_!=TaskReason::None)follow=false;}
++      else if(condition_>=params_.lower_singularity_threshold)raw=directional_command(command);
+       else raw=servo_->getNextJointState(robot_state_,command);
+     }else{
+       // Query the same upstream collision/singularity/limit handling while
+@@ -582,10 +711,13 @@
+     }
+     if(follow){
+       auto interval=smooth_candidate(raw,initial_stop);
++      decision_.candidate_q=interval.back().position;decision_.candidate_v=interval.back().velocity;decision_.candidate_a=interval.back().acceleration;
+       const auto candidate_stop=brake_from(interval.back());
+       const bool tracking_ok=!governor_enabled_||following_governor_.risk(candidate_stop,measured_q_)<=FollowingGovernor::budget;
+       const bool joints_ok=joint_governor_.allows(interval,tail_.position)&&joint_governor_.allows(candidate_stop,tail_.position);
+-      const bool singular_ok=tracking_ok&&joints_ok?singular_stop_allowed(interval,candidate_stop):true;
++      const bool singular_ok=tracking_ok&&joints_ok?(task_enabled_?task_motion_allowed(interval,candidate_stop):
++        singular_stop_allowed(interval,candidate_stop)):true;
++      decision_.task_candidate_ok=task_enabled_&&tracking_ok&&joints_ok?int(singular_ok):-1;
+       decision_.tracking_ok=tracking_ok;decision_.joints_ok=joints_ok;
+       decision_.singular_ok=tracking_ok&&joints_ok?int(singular_ok):-1;
+       if(tracking_ok&&joints_ok&&singular_ok){candidate_stop_.emplace(candidate_stop);return interval;}
+@@ -626,6 +758,15 @@
+     if(interval.size()<2||interval.front().time_ns!=0||interval.back().time_ns!=tick_ns)
+       throw std::runtime_error("incomplete Servo interval");
+     const auto& candidate=interval.back();
++    if(task_enabled_&&task_raw_){
++      // Evaluate even the replacement brake. Task infeasibility cannot cancel
++      // a continuous safety stop or reset the command queue. Such a submitted
++      // brake has final_task_gate=0 and is never counted as task success.
++      const auto task_stop=candidate_stop_?*candidate_stop_:brake_from(candidate);
++      decision_.task_final_ok=task_motion_allowed(interval,task_stop)?1:0;
++      if(decision_.task_candidate_ok==1&&decision_.task_final_ok!=1)
++        throw std::runtime_error("accepted task candidate failed final validation");
++    }
+     for(const auto& p:interval)for(size_t i=0;i<6;++i)
+       if(!std::isfinite(p.position[i])||!std::isfinite(p.velocity[i])||!std::isfinite(p.acceleration[i])||
+          std::abs(p.velocity[i])>vmax_[i]+1e-8||std::abs(p.acceleration[i])>amax_[i]+1e-8)
+@@ -685,6 +826,7 @@
+       response.message="Fresh commanded and measured rest for 80 ms and an empty moving horizon are required";return;
+     }
+     pose_.reset();
++    raw_poses_.clear();task_raw_.reset();task_solver_.reset();
+     if(requested){paused_=true;initialized_=false;window_.clear();}
+     else{paused_=false;try{initialize();}catch(const std::exception& error){fail(error.what());response.message=error.what();return;}}
+     // Collision monitoring remains active through pause; no blind resume gap.
+@@ -714,7 +856,13 @@
+       ",\"scene_checks\":"+std::to_string(scene_checks_)+
+       ",\"recovering\":"+(recovering_?"true":"false")+",\"singular_limited\":"+(singular_limited_?"true":"false")+
+       ",\"stopping\":"+(stopping_?"true":"false")+",\"ready\":"+
+-      ((initialized_&&!paused_&&!failed_)?"true":"false")+"}";
++      ((initialized_&&!paused_&&!failed_)?"true":"false")+
++      ",\"singularity_method\":\""+task_method_+"\",\"task_state\":\""+
++      (!task_enabled_?"legacy":task_reason_!=TaskReason::None?"task_infeasible":recovering_?"recovering":
++        task_solution_.low_weight<.999?"orientation_limited":"normal_tracking")+
++      "\",\"task_reason\":\""+task_reason(task_reason_)+"\",\"needs_configuration_or_planning\":"+
++      ((task_enabled_&&task_needs_planning(task_reason_))?"true":"false")+
++      ",\"planning_request_service\":\"/v3/planning_request\",\"automatic_request_sent\":false}";
+     governor_pub_->publish(diagnostic);
+   }
+   void fail(const std::string& reason){
+@@ -726,6 +874,13 @@
+     RCLCPP_ERROR(node_->get_logger(),"%s; latched fault requires hardware lease revocation",msg.data.c_str());
+   }
+   DecisionFrame decision_;
++  bool task_enabled_{false};std::string task_method_{"legacy"};PartitionedTask task_solver_;
++  TaskSolution task_solution_;TaskReason task_reason_{TaskReason::None};TaskSample task_anchor_;
++  Eigen::Isometry3d task_solver_reference_{Eigen::Isometry3d::Identity()};
++  std::optional<Eigen::Isometry3d> task_raw_;
++  std::deque<geometry_msgs::msg::PoseStamped> raw_poses_;
++  rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr raw_pose_sub_;
++  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr task_parameters_;
+   v3_servo::CollisionObservation collision_observation_;
+   DiagnosticRing<DecisionFrame,256> diagnostic_ring_;
+   std::thread diagnostic_worker_;std::atomic<bool> diagnostic_exit_{false};
+--- a/src/v3_moveit/include/v3_moveit/decision_diagnostics.hpp
++++ b/src/v3_moveit/include/v3_moveit/decision_diagnostics.hpp
+@@ -44,6 +44,16 @@
+   bool following_evaluated{},fresh{},submitted{},smoother_called{},direction_called{},stopping{};
+   Six before_q{},before_v{},raw_q{},raw_v{},target_q{},target_v{},after_q{},after_v{},after_a{};
+   Six measured_q{},command_q{},vmax{},amax{},jmax{};
++  Six candidate_q{},candidate_v{},candidate_a{};
++  bool partitioned{},task_active{},task_recovering{};
++  int task_candidate_ok{-1},task_final_ok{-1},task_transitions{};
++  double task_solve_us{},position_sigma{NAN},retained_sigma{NAN},weak_sigma{NAN},scaled_condition{NAN};
++  double task_low_weight{NAN},task_weak_trend{NAN},task_position_correction{},task_rotation_correction{};
++  double task_m1{NAN},task_m2{NAN},task_weak_gap{NAN},task_elbow_sine{NAN},task_shoulder_distance{NAN};
++  double raw_actual_error_rad{NAN},raw_reference_error_rad{NAN},raw_actual_error_m{NAN},relaxed_error_rad{NAN};
++  std::array<double,3> relaxation_axis{};
++  std::array<double,7> raw_pose{},execution_reference{},solver_reference{},actual_tcp{},accepted_tcp{};
++  std::array<char,96> task_reason{};
+   std::array<char,192> reason{};
+ };
+ 
+@@ -53,8 +63,8 @@
+   std::ostringstream o;o<<std::setprecision(17);
+   auto number=[&](double v){if(std::isfinite(v))o<<v;else o<<"null";};
+   auto scalar=[&](const char* key,double v){o<<",\""<<key<<"\":";number(v);};
+-  auto array=[&](const char* key,const DecisionFrame::Six& a){o<<",\""<<key<<"\":[";
+-    for(size_t i=0;i<6;++i){if(i)o<<',';number(a[i]);}o<<']';};
++  auto array=[&](const char* key,const auto& a){o<<",\""<<key<<"\":[";
++    for(size_t i=0;i<a.size();++i){if(i)o<<',';number(a[i]);}o<<']';};
+   o<<"{\"schema\":1,\"source\":\"fixed_servo_decision\",\"cycle\":"<<f.cycle
+    <<",\"command_stamp_ns\":"<<f.command_stamp_ns<<",\"target_stamp_ns\":"<<f.target_stamp_ns
+    <<",\"dropped\":"<<dropped;
+@@ -102,6 +112,23 @@
+   };
+   name("self_pair_a",f.self_a);name("self_pair_b",f.self_b);
+   name("world_pair_a",f.world_a);name("world_pair_b",f.world_b);
++  o<<",\"partitioned\":"<<(f.partitioned?"true":"false")<<",\"task_candidate_gate\":"<<f.task_candidate_ok
++   <<",\"final_task_gate\":"<<f.task_final_ok<<",\"task_active\":"<<(f.task_active?"true":"false")
++   <<",\"task_recovering\":"<<(f.task_recovering?"true":"false")<<",\"task_transitions\":"<<f.task_transitions;
++  name("task_reason",f.task_reason);scalar("task_solve_us",f.task_solve_us);
++  scalar("position_sigma",f.position_sigma);scalar("retained_rotation_sigma",f.retained_sigma);
++  scalar("weak_rotation_sigma",f.weak_sigma);scalar("scaled_condition",f.scaled_condition);
++  scalar("low_priority_weight",f.task_low_weight);scalar("weak_sigma_per_s",f.task_weak_trend);
++  scalar("position_manipulability",f.task_m1);scalar("retained_rotation_manipulability",f.task_m2);
++  scalar("weak_spectral_gap",f.task_weak_gap);scalar("elbow_sine",f.task_elbow_sine);scalar("shoulder_distance_m",f.task_shoulder_distance);
++  o<<",\"task_priority\":\"TCP position > effective retained rotation plane > effective weak rotation axis\"";
++  scalar("position_reconstruction_m",f.task_position_correction);scalar("rotation_reconstruction_rad",f.task_rotation_correction);
++  scalar("raw_actual_error_rad",f.raw_actual_error_rad);scalar("raw_actual_error_m",f.raw_actual_error_m);
++  scalar("raw_reference_error_rad",f.raw_reference_error_rad);scalar("relaxed_axis_error_rad",f.relaxed_error_rad);
++  array("relaxation_axis_base",f.relaxation_axis);
++  array("post_ruckig_candidate_q",f.candidate_q);array("post_ruckig_candidate_v",f.candidate_v);array("post_ruckig_candidate_a",f.candidate_a);
++  array("raw_pose_xyz_xyzw",f.raw_pose);array("execution_reference_xyz_xyzw",f.execution_reference);
++  array("solver_reference_xyz_xyzw",f.solver_reference);array("actual_tcp_xyz_xyzw",f.actual_tcp);array("accepted_tcp_xyz_xyzw",f.accepted_tcp);
+   o<<",\"upstream_detail_status\":\"consumed factors; collision pairs/distances from the asynchronous upstream collision query, identified by sequence/time; null factor means not evaluated\""
+    <<",\"per_source_final_effect\":\"unavailable counterfactual; compare raw, Ruckig target, accepted q/v/a and gate outcomes; submitted is not final hardware write\""
+    <<",\"effect_contract\":\"fractions then upstream; min(following,joint); Ruckig vector dynamics; gates override with stop/hold/reject\"}";
+--- a/src/v3_moveit/include/v3_moveit/partitioned_model.hpp
++++ b/src/v3_moveit/include/v3_moveit/partitioned_model.hpp
+@@ -0,0 +1,36 @@
++#pragma once
++#include "v3_moveit/partitioned_task.hpp"
++#include <moveit/robot_state/robot_state.hpp>
++#include <moveit/robot_model/revolute_joint_model.hpp>
++
++namespace v3_moveit {
++// Same model adapter for production and native verification. The base transform
++// is not identity in this URDF; all geometric indicators explicitly use base_link.
++inline TaskSample s5_task_sample(moveit::core::RobotState& state,
++    const moveit::core::JointModelGroup* group,const TaskQ& q){
++  state.setJointGroupPositions(group,q.data());state.update();
++  const auto base=state.getGlobalLinkTransform("base_link").inverse();
++  TaskSample sample;sample.pose=base*state.getGlobalLinkTransform("tcp");
++  Eigen::MatrixXd j;
++  if(!state.getJacobian(group,state.getRobotModel()->getLinkModel("tcp"),Eigen::Vector3d::Zero(),j)||j.rows()!=6||j.cols()!=6)
++    throw std::runtime_error("configured TCP Jacobian unavailable");
++  sample.jacobian=j;
++  std::array<Eigen::Vector3d,6> p,z;
++  for(size_t i=0;i<6;++i){
++    const auto* joint=state.getRobotModel()->getJointModel("joint_"+std::to_string(i+1));
++    if(!joint||joint->getType()!=moveit::core::JointModel::REVOLUTE)throw std::runtime_error("not the S5 revolute chain");
++    const auto transform=base*state.getGlobalLinkTransform(joint->getChildLinkModel());
++    p[i]=transform.translation();
++    z[i]=transform.linear()*static_cast<const moveit::core::RevoluteJointModel*>(joint)->getAxis();
++  }
++  if(z[1].cross(z[2]).norm()>1e-5||z[1].cross(z[3]).norm()>1e-5)
++    throw std::runtime_error("S5 parallel pitch-axis assumption changed");
++  const Eigen::Vector3d a=(p[2]-p[1])-z[1]*z[1].dot(p[2]-p[1]);
++  const Eigen::Vector3d b=(p[3]-p[2])-z[1]*z[1].dot(p[3]-p[2]);
++  if(a.norm()<1e-6||b.norm()<1e-6)throw std::runtime_error("degenerate S5 arm links");
++  sample.elbow_sine=std::abs(z[1].dot(a.cross(b)))/(a.norm()*b.norm());
++  sample.shoulder_distance=std::abs((p[4]-p[0]).dot(z[1].cross(z[0]).normalized()));
++  sample.wrist_line_distance=(p[5]-p[3]).cross(z[3]).norm();
++  return sample;
++}
++}
+--- a/src/v3_moveit/include/v3_moveit/partitioned_task.hpp
++++ b/src/v3_moveit/include/v3_moveit/partitioned_task.hpp
+@@ -0,0 +1,291 @@
++#pragma once
++// S5 adaptation of Carignan & Marani, Robotics 14(5):60 (2025), §§2–3, App. D.
++// This is a differential task solver, not KDL IK, not a trajectory owner.
++// All vectors: base_link, at the configured TCP. No damped null projectors.
++#include <Eigen/Geometry>
++#include <Eigen/SVD>
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <stdexcept>
++
++namespace v3_moveit {
++using TaskQ = Eigen::Matrix<double,6,1>;
++using TaskJ = Eigen::Matrix<double,6,6>;
++struct TaskSample {
++  Eigen::Isometry3d pose{Eigen::Isometry3d::Identity()}; TaskJ jacobian{TaskJ::Zero()};
++  // Geometric indicators for this calibrated S5, not MH250 wrist formulas.
++  double elbow_sine{1.},shoulder_distance{1.},wrist_line_distance{};
++};
++struct PartitionedConfig {
++  bool allow_relaxation{true},reconstruction{true};
++  double max_orientation_error{0.08726646259971647},strict_orientation_error{.002};
++  double retained_orientation_error{.01},relaxation_rate{.08},recovery_rate{.05},path_tolerance{.002};
++  double characteristic_length{.5},position_sigma_floor{.03},retained_sigma_floor{.06};
++  double weak_drop{.03},weak_full{.12},weak_exit{.16},weak_gap{.01},wrist_angle{.4};
++  double position_boundary{.02},position_width{.02},rotation_boundary{.08},rotation_width{.08};
++  double elbow_floor{.03},shoulder_floor{.015};
++  int exit_cycles{10};
++  void validate() const {
++    for(double x:{max_orientation_error,strict_orientation_error,retained_orientation_error,
++        relaxation_rate,recovery_rate,path_tolerance,characteristic_length,position_sigma_floor,
++        retained_sigma_floor,weak_drop,weak_full,weak_exit,weak_gap,wrist_angle,
++        position_boundary,position_width,rotation_boundary,rotation_width,elbow_floor,shoulder_floor})
++      if(!std::isfinite(x)||x<=0.)throw std::invalid_argument("invalid partitioned configuration");
++    if(!(weak_drop<weak_full&&weak_full<weak_exit)||exit_cycles<1||exit_cycles>1000||
++       max_orientation_error>=.5||strict_orientation_error>max_orientation_error||wrist_angle>=1.57)
++      throw std::invalid_argument("inconsistent partitioned thresholds");
++  }
++};
++inline double task_shape(double x,double lo,double hi){
++  if(!std::isfinite(x)||!(hi>lo))throw std::runtime_error("nonfinite task shape");
++  const double t=std::clamp((x-lo)/(hi-lo),0.,1.);return t*t*(3.-2.*t);
++}
++inline Eigen::Vector3d task_log(const Eigen::Matrix3d& rotation){
++  if(!rotation.allFinite()||(rotation.transpose()*rotation-Eigen::Matrix3d::Identity()).norm()>1e-6||
++      std::abs(rotation.determinant()-1.)>1e-6)throw std::runtime_error("invalid SO(3) rotation");
++  Eigen::Quaterniond q(rotation);q.normalize();
++  if(q.w()<0.)q.coeffs()*=-1.;
++  const double n=q.vec().norm();
++  return n<1e-12?2.*q.vec():Eigen::Vector3d(2.*std::atan2(n,q.w())*q.vec()/n);
++}
++struct TaskInverse {
++  Eigen::MatrixXd inverse,nullspace;Eigen::VectorXd singular;int rank{};
++  explicit TaskInverse(const Eigen::MatrixXd& j){
++    if(!j.allFinite()||j.rows()==0||j.cols()==0)throw std::runtime_error("nonfinite task Jacobian");
++    Eigen::JacobiSVD<Eigen::MatrixXd> svd(j,Eigen::ComputeThinU|Eigen::ComputeFullV);
++    singular=svd.singularValues();
++    if(!singular.allFinite())throw std::runtime_error("invalid task SVD");
++    const double threshold=std::max(1e-10,singular[0]*1e-9);
++    inverse=Eigen::MatrixXd::Zero(j.cols(),j.rows());
++    for(int i=0;i<singular.size();++i)if(singular[i]>threshold){
++      inverse.noalias()+=svd.matrixV().col(i)*svd.matrixU().col(i).transpose()/singular[i];++rank;
++    }
++    nullspace=svd.matrixV().rightCols(j.cols()-rank);
++  }
++};
++enum class TaskReason { None, PositionRank, RetainedRank, MultipleWeak, NonWrist, Elbow, Shoulder, Compound, BasisJump,
++  StrictUncontrollable, Numeric, OrientationBudget, RetainedError, PathError, RelaxationRate,
++  RecoveryRate, RawTargetUnavailable, LowPriorityUnavailable };
++inline const char* task_reason(TaskReason r){
++  switch(r){
++    case TaskReason::None:return "none";
++    case TaskReason::PositionRank:return "position_task_degenerate_need_configuration_or_planning";
++    case TaskReason::RetainedRank:return "retained_rotation_degenerate_need_configuration_or_planning";
++    case TaskReason::MultipleWeak:return "multiple_weak_directions_need_configuration_or_planning";
++    case TaskReason::NonWrist:return "non_wrist_or_compound_degeneracy_need_planning";
++    case TaskReason::Elbow:return "elbow_degeneracy_need_configuration_or_planning";
++    case TaskReason::Shoulder:return "shoulder_degeneracy_need_configuration_or_planning";
++    case TaskReason::Compound:return "compound_arm_wrist_degeneracy_need_planning";
++    case TaskReason::BasisJump:return "weak_subspace_discontinuous_need_planning";
++    case TaskReason::StrictUncontrollable:return "strict_orientation_uncontrollable_need_planning";
++    case TaskReason::Numeric:return "partitioned_numeric_failure";
++    case TaskReason::OrientationBudget:return "raw_orientation_tolerance_exhausted_need_planning";
++    case TaskReason::RetainedError:return "retained_orientation_error_need_planning";
++    case TaskReason::PathError:return "position_path_tolerance_exhausted_need_planning";
++    case TaskReason::RelaxationRate:return "orientation_relaxation_rate_limited";
++    case TaskReason::RecoveryRate:return "orientation_recovery_rate_limited";
++    case TaskReason::RawTargetUnavailable:return "paired_raw_target_unavailable";
++    case TaskReason::LowPriorityUnavailable:return "low_priority_rotation_unavailable_need_configuration_or_planning";
++  }return "unknown";
++}
++inline bool task_needs_planning(TaskReason r){
++  return r!=TaskReason::None&&r!=TaskReason::Numeric&&r!=TaskReason::RawTargetUnavailable&&
++    r!=TaskReason::RelaxationRate&&r!=TaskReason::RecoveryRate;
++}
++struct TaskPartition {
++  Eigen::Matrix<double,3,6> jp{Eigen::Matrix<double,3,6>::Zero()},jw{Eigen::Matrix<double,3,6>::Zero()};
++  Eigen::Matrix<double,2,6> j2{Eigen::Matrix<double,2,6>::Zero()};
++  Eigen::Matrix<double,1,6> j3{Eigen::Matrix<double,1,6>::Zero()};
++  TaskJ n1{TaskJ::Zero()},n2{TaskJ::Zero()};
++  Eigen::Matrix<double,6,3> p1;
++  Eigen::Matrix<double,6,2> p2;
++  Eigen::Matrix<double,6,1> p3{TaskQ::Zero()};
++  Eigen::Vector3d weak{Eigen::Vector3d::UnitX()};
++  Eigen::Matrix<double,3,2> plane{Eigen::Matrix<double,3,2>::Zero()};
++  double position_sigma{},retained_sigma{},weak_sigma{},gap{},m1{},m2{},condition{},scaled_condition{},wrist_angle{};
++  double elbow_sine{},shoulder_distance{},wrist_line_distance{};
++  int position_rank{},rotation_rank{};
++  bool basis_frozen{};
++};
++// Recomputed orthonormal kernels from SVD. The matrix N=ZZ^T is an actual
++// orthogonal projector (to numerical tolerance); no damping is used in N.
++inline TaskPartition task_partition(const TaskSample& sample,const PartitionedConfig& cfg,
++                                    const TaskPartition* previous=nullptr,bool freeze_basis=false){
++  TaskPartition d;d.jp=sample.jacobian.topRows<3>();d.jw=sample.jacobian.bottomRows<3>();
++  d.elbow_sine=sample.elbow_sine;d.shoulder_distance=sample.shoulder_distance;d.wrist_line_distance=sample.wrist_line_distance;
++  TaskInverse pos(d.jp/cfg.characteristic_length);d.position_rank=pos.rank;
++  d.position_sigma=pos.singular[2];d.m1=pos.singular.prod();d.p1=pos.inverse/cfg.characteristic_length;
++  d.n1=pos.nullspace*pos.nullspace.transpose();
++  const Eigen::Matrix<double,3,6> effective=d.jw*d.n1;
++  Eigen::JacobiSVD<Eigen::Matrix<double,3,6>> rotation(effective,Eigen::ComputeFullU);
++  const auto s=rotation.singularValues();
++  if(!s.allFinite())throw std::runtime_error("nonfinite effective rotation SVD");
++  d.rotation_rank=int((s.array()>std::max(1e-10,s[0]*1e-9)).count());
++  d.retained_sigma=s[1];d.weak_sigma=s[2];d.gap=s[1]-s[2];d.weak=rotation.matrixU().col(2);
++  if(freeze_basis&&previous){d.weak=previous->weak;d.basis_frozen=true;}
++  if(previous){if(d.weak.dot(previous->weak)<0.)d.weak=-d.weak;}
++  else {Eigen::Index i;d.weak.cwiseAbs().maxCoeff(&i);if(d.weak[i]<0.)d.weak=-d.weak;}
++  // Transport the retained plane; do not use two unstable SVD vectors when
++  // their singular values coincide. Sign of the weak vector is also aligned.
++  Eigen::Vector3d tangent=previous?Eigen::Vector3d(previous->plane.col(0)):d.weak.unitOrthogonal();
++  tangent-=d.weak*d.weak.dot(tangent);
++  if(tangent.norm()<1e-8)tangent=d.weak.unitOrthogonal();
++  d.plane.col(0)=tangent.normalized();d.plane.col(1)=d.weak.cross(d.plane.col(0)).normalized();
++  d.j2=d.plane.transpose()*d.jw;d.j3=d.weak.transpose()*d.jw;
++  TaskInverse second(d.j2*d.n1);d.p2=second.inverse;d.m2=second.singular.prod();d.retained_sigma=second.singular[1];
++  Eigen::Matrix<double,5,6> retained;retained.topRows<3>()=d.jp/cfg.characteristic_length;retained.bottomRows<2>()=d.j2;
++  TaskInverse retained_inv(retained);d.n2=retained_inv.nullspace*retained_inv.nullspace.transpose();
++  const Eigen::Matrix<double,1,6> third=d.j3*d.n2;
++  d.weak_sigma=third.norm();
++  if(third.norm()>1e-10)d.p3=third.transpose()/third.squaredNorm();
++  Eigen::JacobiSVD<TaskJ> full(sample.jacobian);const auto f=full.singularValues();
++  d.condition=f[0]/std::max(f[5],1e-12);
++  TaskJ scaled=sample.jacobian;scaled.topRows<3>()/=cfg.characteristic_length;
++  Eigen::JacobiSVD<TaskJ> full_scaled(scaled);const auto fs=full_scaled.singularValues();
++  d.scaled_condition=fs[0]/std::max(fs[5],1e-12);
++  d.wrist_angle=std::acos(std::clamp(std::abs(d.jw.col(3).normalized().dot(d.jw.col(5).normalized())),0.,1.));
++  return d;
++}
++inline TaskReason task_admission(const TaskPartition& d,const PartitionedConfig& c,bool relaxing){
++  if(!std::isfinite(d.elbow_sine)||!std::isfinite(d.shoulder_distance))return TaskReason::Numeric;
++  const bool elbow=d.elbow_sine<c.elbow_floor,shoulder=d.shoulder_distance<c.shoulder_floor;
++  if((elbow||shoulder)&&d.wrist_angle<c.wrist_angle)return TaskReason::Compound;
++  if(elbow)return TaskReason::Elbow;
++  if(shoulder)return TaskReason::Shoulder;
++  if(d.position_rank<3||d.position_sigma<c.position_sigma_floor)return TaskReason::PositionRank;
++  if(d.rotation_rank<2||d.retained_sigma<c.retained_sigma_floor)return TaskReason::RetainedRank;
++  if(relaxing&&d.weak_sigma<c.weak_full){
++    if(d.gap<c.weak_gap)return TaskReason::MultipleWeak;
++    if(d.wrist_angle>c.wrist_angle)return TaskReason::NonWrist;
++  }
++  return TaskReason::None;
++}
++// Post-smoothing checks need margins, not inverses or nullspace commands. Use
++// two small SVDs and explicitly test the *chosen* retained plane, rather than
++// silently replacing that task with a different, better-conditioned plane.
++inline TaskPartition task_margins(const TaskSample& sample,const PartitionedConfig& c,const TaskPartition& chosen){
++  if(!sample.jacobian.allFinite())throw std::runtime_error("nonfinite candidate Jacobian");
++  TaskPartition d;d.elbow_sine=sample.elbow_sine;d.shoulder_distance=sample.shoulder_distance;
++  d.wrist_line_distance=sample.wrist_line_distance;
++  const Eigen::Matrix<double,3,6> jp=sample.jacobian.topRows<3>()/c.characteristic_length,jw=sample.jacobian.bottomRows<3>();
++  Eigen::JacobiSVD<Eigen::Matrix<double,3,6>> p(jp,Eigen::ComputeFullV);
++  const auto sp=p.singularValues();d.position_sigma=sp[2];d.m1=sp.prod();
++  d.position_rank=int((sp.array()>std::max(1e-10,sp[0]*1e-9)).count());
++  if(d.position_rank<3)return d;
++  const Eigen::Matrix3d effective=jw*p.matrixV().rightCols<3>();
++  const Eigen::JacobiSVD<Eigen::Matrix3d> rotation(effective);const auto sr=rotation.singularValues();
++  d.rotation_rank=int((sr.array()>std::max(1e-10,sr[0]*1e-9)).count());d.weak_sigma=sr[2];d.gap=sr[1]-sr[2];
++  const Eigen::Matrix<double,2,3> retained=chosen.plane.transpose()*effective;
++  const Eigen::JacobiSVD<Eigen::Matrix<double,2,3>> plane(retained);d.retained_sigma=plane.singularValues()[1];d.m2=plane.singularValues().prod();
++  d.wrist_angle=std::acos(std::clamp(std::abs(jw.col(3).normalized().dot(jw.col(5).normalized())),0.,1.));
++  return d;
++}
++// A22, with explicit dimensional gain on k2. Zero normals and nonfinite data
++// are handled before division; the soft norm prevents amplification at zero.
++inline Eigen::VectorXd task_reconstruct(const Eigen::VectorXd& delta,const Eigen::VectorXd& normal,
++    double m,double boundary,double width,double recovery_step,double& correction){
++  if(!delta.allFinite()||!normal.allFinite())throw std::runtime_error("nonfinite reconstruction");
++  const double n=normal.norm(),eps=1e-6,dm=delta.dot(normal);
++  if(n<=eps||delta.norm()<1e-14){correction=0.;return delta;}
++  const Eigen::VectorXd unit=normal/std::max(n,eps);
++  const double k1=(1.-task_shape(m,boundary,boundary+width))*
++    (1.-task_shape(dm,-2e-8,-1e-8))*task_shape(n,eps,2.*eps);
++  const double k2=1.-task_shape(m,boundary*.5,boundary);
++  const Eigen::VectorXd result=delta-k1*unit.dot(delta)*unit+k2*recovery_step*unit;
++  correction=(result-delta).norm();return result;
++}
++struct TaskSolution {
++  TaskQ delta{TaskQ::Zero()};TaskPartition partition;TaskReason reason{TaskReason::None};
++  double low_weight{1.},position_correction{},rotation_correction{},weak_trend{};
++  bool active{},recovering{};int transitions{};
++};
++class PartitionedTask {
++ public:
++  explicit PartitionedTask(PartitionedConfig config={}):config_(config){config_.validate();}
++  const PartitionedConfig& config()const{return config_;}
++  void reset(){have_previous_=active_=recovery_pending_=false;exit_count_=transitions_=0;}
++  template<class Evaluate> TaskSolution solve(const TaskQ& q,const TaskQ& step,double dt,Evaluate evaluate,double raw_orientation_error=0.){
++    TaskSolution out;
++    if(!q.allFinite()||!step.allFinite()||!std::isfinite(dt)||dt<=0.||!std::isfinite(raw_orientation_error)||raw_orientation_error<0.){out.reason=TaskReason::Numeric;return out;}
++    try{
++      const auto sample=evaluate(q);
++      out.partition=task_partition(sample,config_,have_previous_?&previous_:nullptr);
++      auto& d=out.partition;
++      if(have_previous_&&(active_||recovery_pending_)&&d.weak_sigma>=config_.weak_full&&
++         (d.gap<config_.weak_gap||d.weak.dot(previous_.weak)<std::cos(.35)))
++        d=task_partition(sample,config_,&previous_,true);
++      out.weak_trend=have_previous_?(d.weak_sigma-previous_.weak_sigma)/dt:0.;
++      out.reason=task_admission(d,config_,config_.allow_relaxation);
++      if(out.reason!=TaskReason::None)return out;
++      if(config_.allow_relaxation&&d.weak_sigma<config_.weak_full){
++        if(have_previous_&&active_&&d.weak.dot(previous_.weak)<std::cos(.35)){
++          out.reason=TaskReason::BasisJump;return out;
++        }
++        if(!active_)++transitions_;active_=true;exit_count_=0;
++      }else if(active_){
++        exit_count_=d.weak_sigma>config_.weak_exit?exit_count_+1:0;
++        if(exit_count_>=config_.exit_cycles){active_=false;++transitions_;}
++      }
++      if(active_)recovery_pending_=true;
++      else if(raw_orientation_error<=config_.strict_orientation_error)recovery_pending_=false;
++      out.active=active_||recovery_pending_;
++      out.recovering=out.active&&d.weak_sigma>=config_.weak_full;out.transitions=transitions_;
++      out.low_weight=config_.allow_relaxation?task_shape(d.weak_sigma,config_.weak_drop,config_.weak_full):1.;
++      Eigen::Vector3d x1=step.head<3>();Eigen::Vector2d x2=d.plane.transpose()*step.tail<3>();
++      TaskQ g1=TaskQ::Zero(),g2=TaskQ::Zero();
++      if(config_.reconstruction&&(d.m1<config_.position_boundary+config_.position_width||
++                                 d.m2<config_.rotation_boundary+config_.rotation_width)){
++        // Unlike MH250 closed forms, differentiation includes S5 TCP offsets,
++        // exact position kernel, and the configuration-dependent weak plane.
++        constexpr double h=1e-5;
++        for(int i=0;i<6;++i){TaskQ a=q,b=q;a[i]+=h;b[i]-=h;
++          const auto da=task_partition(evaluate(a),config_,&d,d.basis_frozen),db=task_partition(evaluate(b),config_,&d,d.basis_frozen);
++          g1[i]=(da.m1-db.m1)/(2.*h);g2[i]=(da.m2-db.m2)/(2.*h);
++        }
++        x1=task_reconstruct(x1,d.p1.transpose()*g1,d.m1,config_.position_boundary,
++          config_.position_width,.001*dt,out.position_correction);
++      }
++      TaskQ dq=d.p1*x1;
++      x2-=d.j2*dq;
++      if(config_.reconstruction)x2=task_reconstruct(x2,d.p2.transpose()*g2,d.m2,
++        config_.rotation_boundary,config_.rotation_width,.01*dt,out.rotation_correction);
++      dq.noalias()+=d.p2*x2;
++      double residual=d.weak.dot(step.tail<3>())-(d.j3*dq)[0];
++      if(!config_.allow_relaxation&&d.weak_sigma<1e-8&&std::abs(residual)>1e-10){
++        out.reason=TaskReason::StrictUncontrollable;return out;
++      }
++      // Absolute raw-goal errors and post-Ruckig rates are checked separately.
++      // The residual is recomputed every tick, never integrated into a backlog.
++      if(out.active)residual=std::clamp(residual,-config_.recovery_rate*dt,config_.recovery_rate*dt);
++      if(d.weak_sigma>1e-10&&out.low_weight>0.)dq.noalias()+=d.p3*(out.low_weight*residual);
++      if(!dq.allFinite()){out.reason=TaskReason::Numeric;return out;}
++      out.delta=dq;previous_=d;have_previous_=true;
++      if(dq.norm()<1e-10&&step.norm()>1e-8&&out.low_weight==0.)out.reason=TaskReason::LowPriorityUnavailable;
++    }catch(const std::exception&){out.reason=TaskReason::Numeric;}
++    return out;
++  }
++ private:
++  PartitionedConfig config_;TaskPartition previous_;bool have_previous_{false},active_{false},recovery_pending_{false};
++  int exit_count_{},transitions_{};
++};
++// A finite *total* SO(3) tube around the immutable original operator goal.
++// Plane is fixed for this candidate and stop check, so rotating a basis cannot
++// make a retained-direction error disappear. This is a local sampled check.
++inline TaskReason task_pose_check(const TaskSample& sample,const Eigen::Isometry3d& raw,
++    const TaskSample& anchor,const TaskPartition& basis,const PartitionedConfig& c,double elapsed,bool rate_check,bool path_check=true){
++  const auto error=task_log(raw.linear()*sample.pose.linear().transpose());
++  const double cap=c.allow_relaxation?c.max_orientation_error:c.strict_orientation_error;
++  if(error.norm()>cap+1e-9)return TaskReason::OrientationBudget;
++  if((basis.plane.transpose()*error).norm()>c.retained_orientation_error+1e-9)return TaskReason::RetainedError;
++  const Eigen::Vector3d path=raw.translation()-anchor.pose.translation(),travel=sample.pose.translation()-anchor.pose.translation();
++  const double t=path.squaredNorm()>1e-18?std::clamp(travel.dot(path)/path.squaredNorm(),0.,1.):0.;
++  if(path_check&&(travel-t*path).norm()>c.path_tolerance+1e-9)return TaskReason::PathError;
++  if(rate_check&&elapsed>0.){
++    const double start=task_log(raw.linear()*anchor.pose.linear().transpose()).norm();
++    if(error.norm()-start>c.relaxation_rate*elapsed+1e-8)return TaskReason::RelaxationRate;
++    if(start-error.norm()>c.recovery_rate*elapsed+1e-8)return TaskReason::RecoveryRate;
++  }
++  return TaskReason::None;
++}
++} // namespace v3_moveit
+--- a/src/v3_moveit/launch/bringup.launch.py
++++ b/src/v3_moveit/launch/bringup.launch.py
+@@ -22,6 +22,16 @@
+     root=Path(get_package_share_directory('v3_moveit'))
+     mode=LaunchConfiguration('mode').perform(context)
+     if mode not in ('fake','hardware'):raise ValueError('mode must be fake or hardware')
++    singularity_method=LaunchConfiguration('singularity_method',default='legacy').perform(context)
++    if singularity_method not in ('legacy','partitioned','partitioned_tr'):
++        raise ValueError('unknown singularity method')
++    if singularity_method!='legacy' and mode!='fake':
++        raise ValueError('partitioned singularity handling is a fake-only experiment')
++    task_config_path=LaunchConfiguration('singularity_config',default='').perform(context)
++    task_config=yaml.safe_load((Path(task_config_path) if task_config_path else root/'config/partitioned_singularity.yaml').read_text())
++    strict=LaunchConfiguration('strict_orientation',default='false').perform(context)
++    if strict not in ('true','false'):raise ValueError('strict_orientation must be true or false')
++    if strict=='true':task_config['allow_relaxation']=False
+     fake_tracking=LaunchConfiguration('fake_velocity_tracking',default='false').perform(context)=='true'
+     servo_parameters=servo_config(yaml.safe_load((root/'config/servo.yaml').read_text()), mode,
+         LaunchConfiguration('fake_self_collision_proximity_threshold',default='').perform(context))
+@@ -129,6 +139,7 @@
+         arguments=['--ros-args','--log-level','servo_node.moveit.ros.servo:=error',
+                     '--log-level','moveit.ros.servo:=error'],
+         parameters=common+[servo_kinematics,{'moveit_servo':servo_parameters,
++            'singularity_method':singularity_method,'partitioned':task_config,
+             'planning_group_name':'arm','update_period':.008,'runtime_mode':mode,
+             'decision_diagnostics':bool(cfg.get('decision_diagnostics',True)),
+             'velocity_tracking':velocity_tracking,'follow_tcp_mm_s':speed}],output='screen')
+@@ -157,6 +168,9 @@
+ 
+ def generate_launch_description():
+     return LaunchDescription([DeclareLaunchArgument('mode',default_value='fake'),
++        DeclareLaunchArgument('singularity_method',default_value='legacy'),
++        DeclareLaunchArgument('singularity_config',default_value=''),
++        DeclareLaunchArgument('strict_orientation',default_value='false'),
+         DeclareLaunchArgument('follow_tcp_mm_s',default_value=str(MIN_TCP_MM_S)),
+         DeclareLaunchArgument('payload_config',default_value=os.environ.get('V3_PAYLOAD_CONFIG','')),
+         DeclareLaunchArgument('fake_self_collision_proximity_threshold',default_value=''),
+--- a/tools/fixed_servo_ros_test.py
++++ b/tools/fixed_servo_ros_test.py
+@@ -146,7 +146,9 @@
+         return json.loads(stdout)
+ 
+ 
+-def execute_session(case, domain, output, smooth_follow=False):
++def execute_session(case, domain, output, smooth_follow=False, singularity_method='legacy'):
++    if singularity_method not in ('legacy','partitioned','partitioned_tr'):
++        raise ValueError('invalid singularity method')
+     for key, value in {'ROS_DOMAIN_ID': str(domain), 'ROS_LOCALHOST_ONLY': '1',
+                        'ROS_LOG_DIR': str(ROOT/'log/ros'), 'ROS_HOME': str(ROOT/'.ros'),
+                        'TMPDIR': str(ROOT/'.tmp'), 'XDG_CACHE_HOME': str(ROOT/'.cache'),
+@@ -177,6 +179,7 @@
+     configured_runtime=yaml.safe_load((ROOT/"src/v3_moveit/config/runtime.yaml").read_text())
+     threshold=.03 if case=="auto_replan" else configured_servo["self_collision_proximity_threshold"]
+     report = dict(passed=False, fully_clean_passed=False, case=case,
++                  singularity_method=singularity_method,
+                   package_sha256=source_digest(), hardware_backend='v3_moveit/GuardedGenericSystem',
+                   strict=True, physical_acceptance=False, robot_connections=0, sdk_calls=0,
+                   domain_id=domain, isolated_input_port=port,
+@@ -297,6 +300,7 @@
+         if others:
+             raise RuntimeError(f'Domain {domain} already has nodes: {others}')
+         process = subprocess.Popen(['ros2', 'launch', 'v3_moveit', 'bringup.launch.py',
++            f'singularity_method:={singularity_method}',
+             'mode:=fake', 'rviz:=false', 'guarded_fake:=true', 'guard_strict:=true',
+             f'guard_audit_path:={audit}', f'runtime_config:={runtime}',
+             f'fake_velocity_tracking:={str(smooth_follow).lower()}',
+@@ -519,15 +523,19 @@
+                         help='Two fresh, otherwise unused domains: this ID and ID+1')
+     parser.add_argument('--case', choices=('all', 'pure_servo', 'auto_replan'), default='all')
+     parser.add_argument('--smooth-follow',action='store_true',help='Fake-only candidate; evidence stored separately from hardware baseline')
++    parser.add_argument('--singularity-method',choices=('legacy','partitioned','partitioned_tr'),default='legacy')
++    parser.add_argument('--output',type=Path)
+     args = parser.parse_args()
+     if not 1 <= args.domain_id <= 230:
+         parser.error('domain-id must be in 1..230')
+-    output = ROOT/'artifacts'/('smooth_follow_ros_test' if args.smooth_follow else 'fixed_servo_ros_test')
++    output = args.output or ROOT/'artifacts'/('smooth_follow_ros_test' if args.smooth_follow else 'fixed_servo_ros_test')
++    if args.singularity_method!='legacy' and args.output is None:
++        output=ROOT/'artifacts'/f'{args.singularity_method}_ros_test'
+     output.mkdir(parents=True, exist_ok=True)
+     cases = ('pure_servo', 'auto_replan') if args.case == 'all' else (args.case,)
+     reports = []
+     for case in cases:
+-        result = execute_session(case, args.domain_id+(case == 'auto_replan'), output/case, args.smooth_follow)
++        result = execute_session(case, args.domain_id+(case == 'auto_replan'), output/case, args.smooth_follow,args.singularity_method)
+         reports.append(result)
+         if not result['passed']:
+             break
+--- a/tools/operator_launch_tests.py
++++ b/tools/operator_launch_tests.py
+@@ -10,7 +10,7 @@
+ from operator_settings import ROOT
+ 
+ 
+-def backend_parameters(root, runtime, follow_speed=100, hardware=True):
++def backend_parameters(root, runtime, follow_speed=100, hardware=True, singularity_method='legacy'):
+     from launch import LaunchContext
+     from launch.actions import DeclareLaunchArgument, OpaqueFunction
+     from launch_ros.actions import Node
+@@ -38,7 +38,7 @@
+         return {param.attrib['name']:param.text for param in hw.findall('param')}
+ 
+     payload=root/'src/v3_moveit/config/payload.json'
+-    config=dict(mode='hardware' if hardware else 'fake',runtime_config=str(runtime),rviz='false')
++    config=dict(mode='hardware' if hardware else 'fake',runtime_config=str(runtime),rviz='false',singularity_method=singularity_method)
+     audit=root/'.tmp/launch-test.jsonl'
+     if not hardware:
+         config.update(guarded_fake='true',guard_strict='true',guard_audit_path=str(audit))
+@@ -52,6 +52,15 @@
+ 
+ @unittest.skipUnless(importlib.util.find_spec('launch_ros'),'ROS Jazzy environment required')
+ class LaunchPayload(unittest.TestCase):
++    def test_partitioned_policy_cannot_enable_hardware(self):
++        with tempfile.TemporaryDirectory(dir=ROOT/'.tmp') as tmp:
++            runtime=Path(tmp)/'runtime.yaml';runtime.write_text('auto_replan: false\n')
++            for method in ('partitioned','partitioned_tr'):
++                with self.assertRaisesRegex(ValueError,'fake-only'):
++                    backend_parameters(ROOT,runtime,hardware=True,singularity_method=method)
++                fake=backend_parameters(ROOT,runtime,hardware=False,singularity_method=method)['teleop']
++                self.assertEqual(fake['allow_hardware'],'false')
++                self.assertEqual(fake['strict'],'true')
+     def test_daily_fake_and_hardware_share_the_same_guard_limits_and_tool(self):
+         with tempfile.TemporaryDirectory(dir=ROOT/'.tmp') as tmp:
+             runtime=Path(tmp)/'runtime.yaml';runtime.write_text('auto_replan: false\n')
+--- a/tools/operator_servo_diagnostics.py
++++ b/tools/operator_servo_diagnostics.py
+@@ -117,6 +117,26 @@
+ def governor_protection(phase, code, data):
+     """Interpret fresh governor evidence without masking collision/limit faults."""
+     if phase!='following' or code in (-1,2,5,6) or not isinstance(data,dict):return None
++    if data.get('singularity_method') in ('partitioned','partitioned_tr'):
++        state=data.get('task_state')
++        messages={
++            'task_infeasible': ('partitioned_infeasible','需要调整构型或规划' if data.get('needs_configuration_or_planning') else '任务暂不可执行',
++                str(data.get('task_reason','未知任务限制')),True),
++            'orientation_limited': ('partitioned_orientation','姿态受限，优先跟随位置',
++                '仅放宽有效旋转雅可比的低优先级方向；黄色球仍是原始请求。',False),
++            'recovering': ('partitioned_recovering','正在平滑恢复姿态',
++                '在原始目标的姿态容差内限速恢复；松开 Grip 即制动。',False),
++        }
++        if state in messages:
++            reason,title,detail,halt=messages[state]
++            return dict(reason=reason,title=title,detail=detail,halt=halt)
++        # Do not reinterpret full condition numbers as a singular halt in the
++        # five-dimensional mode. Collision/limit status remains independent.
++        if state=='normal_tracking' and code==4:
++            return protection(phase,code,None,None)
++        if state=='normal_tracking' and code==0 and not data.get('limited'):
++            return dict(reason='partitioned_normal',title='正常完整位姿跟随',
++                        detail='位置、两个旋转分量及低优先级旋转均可跟随。',halt=False)
+     if data.get('recovering') is True:
+         return dict(reason='singularity_recovery',title='奇异区低速脱离',
+                     detail='仅跟随改善姿态的手柄方向；松开 Grip 即制动。',halt=False)
+--- a/tools/operator_xr_tests.py
++++ b/tools/operator_xr_tests.py
+@@ -21,6 +21,15 @@
+ 
+ 
+ class DisplayState(unittest.TestCase):
++    def test_partitioned_states_do_not_infer_halt_from_full_condition(self):
++        data=dict(singularity_method='partitioned_tr',task_state='normal_tracking',condition=1e12,
++                  limited=False,scale=1.)
++        self.assertEqual(governor_protection('following',4,data)['reason'],'collision_proximity')
++        for state,reason in [('normal_tracking','partitioned_normal'),('orientation_limited','partitioned_orientation'),
++                             ('task_infeasible','partitioned_infeasible'),('recovering','partitioned_recovering')]:
++            data['task_state']=state
++            self.assertEqual(governor_protection('following',0,data)['reason'],reason)
++            for code in (-1,2,5,6):self.assertIsNone(governor_protection('following',code,data))
+     def test_governor_display_preserves_hard_faults_and_reports_recovery(self):
+         data=dict(recovering=True,scale=.3)
+         for code in (-1,2,5,6):self.assertIsNone(governor_protection('following',code,data))
+--- a/tools/partitioned_native_tests.cpp
++++ b/tools/partitioned_native_tests.cpp
+@@ -0,0 +1,354 @@
++// No ROS node, DDS, controller, SDK or hardware connection. Native MoveIt model,
++// FCL, production TPIK/TR, Ruckig, governors and Guard; synthetic input streams.
++// A_policy uses the frozen old direction/stop policy with differential SVD IK.
++// It is NOT the complete legacy KDL/Servo/DDS baseline; see report scope.
++#include "v3_moveit/partitioned_model.hpp"
++#include "v3_moveit/singularity_guard.hpp"
++#include "v3_moveit/joint_limit_governor.hpp"
++#include "v3_moveit/following_governor.hpp"
++#include "v3_moveit/servo_scene_validation.hpp"
++#include <urdf_parser/urdf_parser.h>
++#include <srdfdom/model.h>
++#include <yaml-cpp/yaml.h>
++#include <fstream>
++#include <iostream>
++#include <iomanip>
++#include <chrono>
++#include <deque>
++#include <map>
++#include <numeric>
++using namespace v3_moveit;
++using Clock=std::chrono::steady_clock;
++int checks=0;
++void require(bool value,const std::string& why){++checks;if(!value)throw std::runtime_error(why);}
++std::string read(const std::string& path){std::ifstream f(path);require(bool(f),"missing "+path);return {std::istreambuf_iterator<char>(f),{}};}
++Joints joints(const TaskQ& q){Joints a;std::copy(q.data(),q.data()+6,a.begin());return a;}
++std::vector<double> vec(const Joints& q){return {q.begin(),q.end()};}
++TaskQ eigen(const Joints& q){return Eigen::Map<const TaskQ>(q.data());}
++double percentile(std::vector<double> a,double f){std::sort(a.begin(),a.end());return a.at(std::min(a.size()-1,size_t(f*(a.size()-1))));}
++struct Model {
++  moveit::core::RobotModelPtr robot;
++  std::unique_ptr<moveit::core::RobotState> state;
++  std::unique_ptr<planning_scene::PlanningScene> scene;
++  const moveit::core::JointModelGroup* group{};
++  Guard guard;Joints vm,am,jm;TaskQ reference;
++  explicit Model(const std::string& root){
++    auto urdf=urdf::parseURDF(read(root+"/description/s5.urdf"));auto srdf=std::make_shared<srdf::Model>();
++    require(urdf&&srdf->initString(*urdf,read(root+"/description/s5.srdf")),"invalid model");
++    robot=std::make_shared<moveit::core::RobotModel>(urdf,srdf);group=robot->getJointModelGroup("arm");
++    guard.set_follow_speed(100);vm.fill(guard.max_velocity);am.fill(guard.max_acceleration);jm.fill(guard.max_jerk);
++    const auto meta=YAML::LoadFile(root+"/config/model_metadata.json");
++    for(int i=0;i<6;++i){
++      const std::string name="joint_"+std::to_string(i+1);auto b=robot->getVariableBounds(name);
++      guard.lower[i]=b.min_position_;guard.upper[i]=b.max_position_;
++      b.velocity_bounded_=b.acceleration_bounded_=b.jerk_bounded_=true;
++      b.max_velocity_=vm[i];b.min_velocity_=-vm[i];b.max_acceleration_=am[i];b.min_acceleration_=-am[i];b.max_jerk_=jm[i];b.min_jerk_=-jm[i];
++      robot->getJointModel(name)->setVariableBounds(name,b);reference[i]=meta["q_reference_rad"][i].as<double>();
++    }
++    state=std::make_unique<moveit::core::RobotState>(robot);state->setToDefaultValues();
++    scene=std::make_unique<planning_scene::PlanningScene>(robot);
++    // Load the declared s5_only scene, do not substitute an empty workcell.
++    const auto objects=YAML::LoadFile(root+"/config/scenes.json")["s5_only"];
++    require(objects.size()==1&&objects[0]["id"].as<std::string>()=="cabinet_floor_proxy","unexpected fixture scene");
++    const auto obj=objects[0];const auto geometry=obj["geometry"].as<std::string>();
++    const auto begin=geometry.find("size=\"");require(begin!=std::string::npos,"floor not a box");
++    std::istringstream sizes(geometry.substr(begin+6));double x,y,z;sizes>>x>>y>>z;
++    moveit_msgs::msg::CollisionObject floor;floor.id="cabinet_floor_proxy";floor.header.frame_id="world";
++    shape_msgs::msg::SolidPrimitive box;box.type=box.BOX;box.dimensions={x,y,z};geometry_msgs::msg::Pose pose;
++    pose.position.x=obj["xyz"][0].as<double>();pose.position.y=obj["xyz"][1].as<double>();pose.position.z=obj["xyz"][2].as<double>();
++    pose.orientation.x=obj["xyzw"][0].as<double>();pose.orientation.y=obj["xyzw"][1].as<double>();pose.orientation.z=obj["xyzw"][2].as<double>();pose.orientation.w=obj["xyzw"][3].as<double>();
++    floor.primitives.push_back(box);floor.primitive_poses.push_back(pose);require(scene->processCollisionObjectMsg(floor),"floor fixture");
++  }
++  TaskSample sample(const TaskQ& q){return s5_task_sample(*state,group,q);}
++  double collision_scale(const TaskQ& q){
++    sample(q);state->updateCollisionBodyTransforms();collision_detection::CollisionRequest req;req.distance=true;req.group_name="arm";
++    collision_detection::CollisionResult self,world;
++    scene->getCollisionEnvUnpadded()->checkSelfCollision(req,self,*state,scene->getAllowedCollisionMatrix());
++    scene->getCollisionEnv()->checkRobotCollision(req,world,*state,scene->getAllowedCollisionMatrix());
++    if(self.collision||world.collision)return 0.;
++    return std::min(std::exp(-std::log(.001)*std::min(0.,self.distance-.02)/.02),
++                    std::exp(-std::log(.001)*std::min(0.,world.distance-.05)/.05));
++  }
++};
++void mathematics(Model& m,const std::string& out){
++  PartitionedConfig cfg;std::ofstream audit(out+"/native_model.csv");
++  audit<<"q5,condition,scaled_condition,position_sigma,retained_sigma,weak_sigma,elbow_sine,shoulder_distance,wrist_line_distance,collision_scale\n";
++  for(double wrist:{-.12,-.00001,0.,.00001,.12,3.021592653589793,3.141592653589793,3.261592653589793}){
++    TaskQ q=m.reference;q[4]=wrist;const auto sample=m.sample(q);const auto d=task_partition(sample,cfg);
++    audit<<std::setprecision(17)<<wrist<<','<<d.condition<<','<<d.scaled_condition<<','<<d.position_sigma<<','<<d.retained_sigma<<','<<d.weak_sigma<<','<<d.elbow_sine<<','<<d.shoulder_distance<<','<<d.wrist_line_distance<<','<<m.collision_scale(q)<<'\n';
++    require((d.jp*d.n1).norm()<1e-10,"position kernel residual");require((d.n1*d.n1-d.n1).norm()<1e-10,"position projector idempotence");
++    require((d.j2*d.n2).norm()<1e-10&&(d.jp*d.n2).norm()<1e-10,"retained task kernel");
++    require(task_admission(d,cfg,true)==TaskReason::None,"wrist-only fixture admission");
++    const auto margins=task_margins(sample,cfg,d);
++    require(std::abs(margins.retained_sigma-d.retained_sigma)<1e-9&&std::abs(margins.position_sigma-d.position_sigma)<1e-9,"fast final margins agree with solver partition");
++    for(int k=0;k<6;++k){TaskQ a=q,b=q;a[k]+=1e-7;b[k]-=1e-7;const auto fa=m.sample(a).pose,fb=m.sample(b).pose;
++      TaskQ derivative;derivative.head<3>()=(fa.translation()-fb.translation())/2e-7;
++      derivative.tail<3>()=task_log(fa.linear()*fb.linear().transpose())/2e-7;
++      require((derivative-sample.jacobian.col(k)).norm()<1e-7,"base/TCP analytic Jacobian vs FK derivative");
++    }
++    for(int axis=0;axis<5;++axis){PartitionedTask solver(cfg);TaskQ step=TaskQ::Zero();
++      if(axis<3)step[axis]=1e-5;else step.tail<3>()=1e-5*d.plane.col(axis-3);
++      auto s=solver.solve(q,step,.008,[&](const TaskQ& v){return m.sample(v);});
++      require(s.reason==TaskReason::None,"retained direction solved");
++      require((d.jp*s.delta-step.head<3>()).norm()<1e-9,"translation priority preserved");
++      require((d.j2*s.delta-d.plane.transpose()*step.tail<3>()).norm()<1e-9,"retained rotation priority preserved");
++    }
++  }
++  TaskQ q=m.reference;q[4]=0.;const auto d=task_partition(m.sample(q),cfg);TaskQ weak=TaskQ::Zero();weak.tail<3>()=.001*d.weak;
++  auto strict=cfg;strict.allow_relaxation=false;PartitionedTask strict_solver(strict);
++  require(strict_solver.solve(q,weak,.008,[&](const TaskQ& v){return m.sample(v);}).reason==TaskReason::StrictUncontrollable,"strict unachievable component");
++  PartitionedTask relaxed(cfg);require(relaxed.solve(q,weak,.008,[&](const TaskQ& v){return m.sample(v);}).delta.norm()<1e-9,"unavailable rotation dropped");
++  TaskQ invalid=q;invalid[1]=NAN;require(relaxed.solve(invalid,weak,.008,[&](const TaskQ& v){return m.sample(v);}).reason==TaskReason::Numeric,"NaN rejected");
++  TaskSample rankless;require(task_admission(task_partition(rankless,cfg),cfg,true)==TaskReason::PositionRank,"position rank loss is not wrist");
++  q=m.reference;q[2]=0.;require(task_admission(task_partition(m.sample(q),cfg),cfg,true)==TaskReason::Elbow,"elbow classification");
++  q[4]=0.;require(task_admission(task_partition(m.sample(q),cfg),cfg,true)==TaskReason::Compound,"compound classification");
++  TaskQ shoulder=m.reference;double nearest=1.;
++  for(int i=0;i<=4000;++i){TaskQ candidate=m.reference;candidate[1]=-1.+i*.001;
++    const auto sample=m.sample(candidate);if(sample.shoulder_distance<nearest){nearest=sample.shoulder_distance;shoulder=candidate;}}
++  require(nearest<.001,"shoulder fixture found");require(task_admission(task_partition(m.sample(shoulder),cfg),cfg,true)==TaskReason::Shoulder,"shoulder classification");
++  double correction=0.;Eigen::Vector3d step(-.01,0.,0.);
++  require((task_reconstruct(step,Eigen::Vector3d::Zero(),.02,.02,.02,.000008,correction)-step).norm()==0.,"zero gradient handled");
++  require(task_reconstruct(step,Eigen::Vector3d::UnitX(),.02,.02,.02,0.,correction).norm()<1e-12,"inward TR projection");
++  require((task_reconstruct(-step,Eigen::Vector3d::UnitX(),.02,.02,.02,0.,correction)+step).norm()<1e-12,"outward TR unmodified");
++  auto a=m.sample(m.reference);auto raw=a.pose;raw.linear()=Eigen::AngleAxisd(.1,d.weak).toRotationMatrix()*a.pose.linear();
++  require(task_pose_check(a,raw,a,d,cfg,0.,false)==TaskReason::OrientationBudget,"total raw tolerance enforced");
++  const auto f=task_log(Eigen::AngleAxisd(3.141592653589793-1e-8,Eigen::Vector3d::UnitY()).toRotationMatrix());
++  require(f.allFinite()&&std::abs(f.norm()-3.141592643589793)<1e-7,"SO3 near pi");
++  // Model-based TR ablation, with step chosen by the manipulability gradient,
++  // before observing a rollout result. Retained directions still have margin.
++  q=m.reference;q[1]=1.3;q[2]=.6;q[4]=.08;
++  const auto pd=task_partition(m.sample(q),cfg);TaskQ gradient;
++  for(int i=0;i<6;++i){auto u=q,v=q;u[i]+=1e-5;v[i]-=1e-5;
++    gradient[i]=(task_partition(m.sample(u),cfg).m1-task_partition(m.sample(v),cfg).m1)/2e-5;}
++  TaskQ inward=TaskQ::Zero();inward.head<3>()=-1e-5*(pd.p1.transpose()*gradient).normalized();
++  auto no_tr=cfg;no_tr.reconstruction=false;PartitionedTask b(no_tr),c(cfg);
++  auto sb=b.solve(q,inward,.008,[&](const TaskQ& v){return m.sample(v);});
++  auto sc=c.solve(q,inward,.008,[&](const TaskQ& v){return m.sample(v);});
++  require(sc.reason==TaskReason::None&&sb.reason==TaskReason::None,"TR fixture admitted");
++  require(sc.position_correction>1e-8,"TR mechanism active on real S5 model");
++  require(gradient.dot(sc.delta)>gradient.dot(sb.delta),"TR reduces inward manipulability change");
++  std::ofstream tr(out+"/tr_ablation.txt");tr<<std::setprecision(17)<<"B_dm="<<gradient.dot(sb.delta)<<" C_dm="<<gradient.dot(sc.delta)<<" correction_m="<<sc.position_correction<<'\n';
++  // A blocked stop cannot be hidden by scaling the pre-Ruckig proposal.
++  auto initial=m.sample(m.reference);auto basis=task_partition(initial,cfg);auto rotated=initial;
++  rotated.pose.linear()=Eigen::AngleAxisd(.09,basis.weak).toRotationMatrix()*initial.pose.linear();
++  require(task_pose_check(rotated,initial.pose,initial,basis,cfg,1.,true)==TaskReason::OrientationBudget,"post-smoothing pose tube rejects accumulated error");
++  PartitionedTask continuity(cfg);TaskPartition previous;bool have_previous=false;
++  for(int i=0;i<201;++i){q=m.reference;q[4]=-.02+.0002*i;TaskQ s=TaskQ::Zero();s[0]=1e-6;
++    auto result=continuity.solve(q,s,.008,[&](const TaskQ& v){return m.sample(v);});
++    require(result.reason==TaskReason::None,"continuous wrist traversal partition");
++    if(have_previous){require(result.partition.weak.dot(previous.weak)>.99,"no weak-axis sign flip");
++      require((result.partition.plane*result.partition.plane.transpose()-previous.plane*previous.plane.transpose()).norm()<.01,"continuous retained subspace");}
++    previous=result.partition;have_previous=true;
++  }
++  // Leaving the geometric band does not release the recovery speed bound while
++  // a finite raw-target orientation error remains.
++  TaskSolution recovered;
++  for(int i=0;i<25;++i)recovered=continuity.solve(m.reference,TaskQ::Zero(),.008,[&](const TaskQ& v){return m.sample(v);},.03);
++  require(recovered.active&&recovered.recovering,"raw error retains recovery state after hysteresis exit");
++  recovered=continuity.solve(m.reference,TaskQ::Zero(),.008,[&](const TaskQ& v){return m.sample(v);},0.);
++  require(!recovered.active,"recovery completes only within raw orientation tolerance");
++  // Intersecting a retained task with a joint limit is still infeasible.
++  JointLimitGovernor governor;governor.configure(m.guard.lower,m.guard.upper,{.034906585});
++  auto boundary=joints(m.reference);boundary[0]=m.guard.upper[0]-.01;Joints velocity{};velocity[0]=.02;
++  JointStopProfile rest;require(rest.start(vec(boundary),std::vector<double>(6,0.),std::vector<double>(6,0.),m.vm,m.am,m.jm,1.5),"limit rest");
++  require(governor.scale(boundary,velocity,rest)==0.,"outward joint boundary remains blocked");velocity[0]=-.02;
++  require(governor.scale(boundary,velocity,rest)>0.,"inward joint direction remains available");
++  // Real FCL world collision in a wrist-singular posture; no task solver may
++  // authorize that posture merely because the retained Jacobian is full rank.
++  q=m.reference;q[4]=0.;m.sample(q);
++  const auto world=m.state->getGlobalLinkTransform("Link_05");
++  moveit_msgs::msg::CollisionObject obstacle;obstacle.id="partitioned_test_block";obstacle.header.frame_id="world";
++  shape_msgs::msg::SolidPrimitive sphere;sphere.type=sphere.SPHERE;sphere.dimensions={.10};geometry_msgs::msg::Pose point;
++  point.orientation.w=1.;point.position.x=world.translation().x();point.position.y=world.translation().y();point.position.z=world.translation().z();
++  obstacle.primitives.push_back(sphere);obstacle.primitive_poses.push_back(point);require(m.scene->processCollisionObjectMsg(obstacle),"collision fixture insert");
++  require(m.collision_scale(q)==0.,"collision overrides retained task controllability");
++  obstacle.operation=obstacle.REMOVE;require(m.scene->processCollisionObjectMsg(obstacle),"collision fixture remove");
++  std::cout<<"PASS native mathematical checks="<<checks<<" shoulder_q2="<<shoulder[1]<<'\n';
++}
++struct Case {std::string name;TaskQ q;std::string kind;double amount;bool strict{false};double ramp_s{4.},duration_s{8.};};
++void simulate(Model& m,const Case& test,const std::string& method,const std::string& out,std::ofstream& summary){
++  PartitionedConfig cfg;cfg.reconstruction=method=="C";cfg.allow_relaxation=!test.strict;PartitionedTask solver(cfg);
++  const bool legacy=method=="A_policy";
++  ParallelValidation parallel;
++  ServoIntervalPoint tail{};tail.position=joints(test.q);Guard guard=m.guard;guard.reset(tail.position);
++  JointLimitGovernor joints_guard;joints_guard.configure(guard.lower,guard.upper,{.034906585});FollowingGovernor following;
++  std::deque<ServoIntervalPoint> queue(5,tail); // Explicit 32 ms command latency.
++  ruckig::Ruckig<6> smooth(.008);ruckig::InputParameter<6> input;ruckig::OutputParameter<6> output;
++  input.control_interface=ruckig::ControlInterface::Velocity;input.synchronization=ruckig::Synchronization::Time;
++  input.max_velocity=m.vm;input.max_acceleration=m.am;input.max_jerk=m.jm;
++  JointStopProfile stopping;bool stop_active=false;TaskSolution solution;
++  auto brake=[&](const ServoIntervalPoint& p){JointStopProfile s;require(s.start(vec(p.position),vec(p.velocity),vec(p.acceleration),m.vm,m.am,m.jm,1.5),"bounded native stop");return s;};
++  const auto origin=m.sample(test.q);const auto basis=task_partition(origin,cfg);
++  std::ofstream trace(out+"/"+test.name+"_"+method+".csv");
++  trace<<"t,q5,position_error,orientation_error,retained_error,weak_error,condition,position_sigma,retained_sigma,weak_sigma,weight,active,recovering,accepted,reason,cycle_us\n";
++  std::vector<double> cycles;double max_position=0.,max_orientation=0.,max_retained=0.,max_v=0.,max_a=0.,max_j=0.,min_p=1e10,min_r=1e10;
++  double max_q_continuity=0.,max_v_continuity=0.,max_a_continuity=0.;
++  double stall=0.,longest_stall=0.,position_error=0.,orientation_error=0.;int accepted=0,rejected=0,tolerance_brakes=0,timeouts=0,transitions=0,crossings=0;
++  const double wrist_boundary=test.q[4]>2.?3.141592653589793:0.;
++  auto side_of=[&](double angle){return angle>wrist_boundary+.001?1:angle<wrist_boundary-.001?-1:0;};
++  int last_side=side_of(test.q[4]);std::map<std::string,int> reasons;std::string failure;
++  Eigen::Isometry3d raw=origin.pose;
++  try{for(int tick=0;tick<int(std::llround(test.duration_s/.008));++tick){
++    const auto begin=Clock::now();const double t=tick*.008,ramp=task_shape(t,0.,test.ramp_s);
++    raw=origin.pose;
++    if(test.kind=="cross"||test.kind=="reverse"){
++      auto qref=test.q;
++      const double phase=test.kind=="reverse"?std::sin(2.*3.141592653589793*t/8.):ramp;
++      qref[4]+=test.amount*phase;raw=m.sample(qref).pose;
++    }else if(test.kind=="weak")raw.linear()=Eigen::AngleAxisd(test.amount*ramp,basis.weak).toRotationMatrix()*raw.linear();
++    else {
++      raw.translation().x()+=test.amount*ramp;
++      if(test.kind=="pose")raw.linear()=Eigen::AngleAxisd(test.amount*ramp,Eigen::Vector3d(1.,2.,3.).normalized()).toRotationMatrix()*raw.linear();
++    }
++    const auto anchor=m.sample(eigen(tail.position));const auto measured=m.sample(eigen(queue.front().position));
++    const auto d=task_partition(anchor,cfg);min_p=std::min(min_p,d.position_sigma);min_r=std::min(min_r,d.retained_sigma);
++    const auto initial_stop=brake(tail);following.observe(tail.position,tail.velocity);
++    TaskQ step;step.head<3>()=(raw.translation()-anchor.pose.translation())*(.008/.24);
++    step.tail<3>()=task_log(raw.linear()*anchor.pose.linear().transpose())*(.008/.24);
++    bool active=!(test.kind=="release"&&t>2.&&t<3.)&&!stop_active;
++    TaskQ dq=TaskQ::Zero();std::string reason="none";
++    if(legacy){
++      dq=TaskInverse(anchor.jacobian).inverse*step;
++      if(d.condition>=17.){const auto next=task_partition(m.sample(eigen(tail.position)+dq),cfg);
++        dq*=singularity_direction(d.condition,next.condition,17.,30.,dq.cwiseAbs().maxCoeff()).scale;}
++    }else if(active){
++      solution=solver.solve(eigen(tail.position),step,.008,[&](const TaskQ& q){return m.sample(q);},task_log(raw.linear()*anchor.pose.linear().transpose()).norm());dq=solution.delta;
++      transitions=solution.transitions;
++      if(solution.reason!=TaskReason::None){active=false;reason=task_reason(solution.reason);}
++      const auto pose_reason=task_pose_check(measured,raw,anchor,solution.partition,cfg,0.,false,false);
++      if(pose_reason!=TaskReason::None){active=false;reason=task_reason(pose_reason);}
++    }
++    double scale=m.collision_scale(eigen(queue.front().position));if(scale==0.){active=false;reason="collision";}
++    for(int i=0;i<6;++i)scale=std::min(scale,m.vm[i]*.008/std::max(std::abs(dq[i]),1e-12));
++    Joints v=joints(scale*dq/.008);scale=std::min(joints_guard.scale(tail.position,v,initial_stop),FollowingGovernor::scale(following.risk(initial_stop,queue.front().position)));
++    for(int i=0;i<6;++i)v[i]*=scale;
++    std::vector<ServoIntervalPoint> interval;
++    bool took_candidate=false;
++    if(active){
++      input.current_position=tail.position;input.current_velocity=tail.velocity;input.current_acceleration=tail.acceleration;input.target_velocity=v;
++      require(smooth.update(input,output)>=0,"native Ruckig target");interval=sample_servo_interval(output.trajectory,output.time-.008,output.time);
++      const auto stop=brake(interval.back());
++      bool ok=joints_guard.allows(interval,tail.position)&&joints_guard.allows(stop,tail.position)&&following.risk(stop,queue.front().position)<=FollowingGovernor::budget;
++      if(!ok)reason="joint_or_following_envelope";
++      auto task_check=[&](const Joints& q,double time){
++        if(legacy){const double condition=task_partition(m.sample(eigen(q)),cfg).condition;return condition<=std::max(d.condition,29.)+1e-6;}
++        const auto sample=m.sample(eigen(q));auto r=task_admission(task_margins(sample,cfg,solution.partition),cfg,cfg.allow_relaxation);
++        if(r==TaskReason::None)r=task_pose_check(sample,raw,anchor,solution.partition,cfg,time,solution.active||solution.low_weight<1.);
++        if(r!=TaskReason::None)reason=task_reason(r);return r==TaskReason::None;
++      };
++      for(const auto& p:interval)ok=task_check(p.position,p.time_ns*1e-9)&&ok;
++      for(double time:stop.validation_times()){Joints q,vv,aa;stop.sample_at(time,q,vv,aa);ok=task_check(q,.008+time)&&ok;}
++      if(legacy)ok=singularity_stop_allowed(d.condition,30.,stop,true,[&](const Joints& q){return task_partition(m.sample(eigen(q)),cfg).condition;})&&ok;
++      if(ok){took_candidate=true;++accepted;}else {++rejected;active=false;if(reason=="none")reason="legacy_singularity_envelope";}
++    }
++    if(!took_candidate){
++      ++reasons[reason];
++      if(!stop_active){require(stopping.start(vec(tail.position),vec(tail.velocity),vec(tail.acceleration),m.vm,m.am,m.jm,1.5),"replacement continuous stop");stop_active=true;}
++      const auto start=stopping.elapsed();require(stopping.step(.008),"continuous stop step");
++      // Same represented-time rule as FixedServoNode: round and deduplicate
++      // nanosecond knots first, then evaluate at their represented instants.
++      // Sampling at the unrounded time invents jerk on near-coincident knots.
++      std::vector<int64_t> ticks{0,8000000};
++      for(double time:stopping.validation_times())if(time>start&&time<start+.008)ticks.push_back(std::llround((time-start)*1e9));
++      std::sort(ticks.begin(),ticks.end());ticks.erase(std::unique(ticks.begin(),ticks.end()),ticks.end());interval.clear();
++      for(auto ns:ticks){ServoIntervalPoint p{};p.time_ns=ns;
++        require(stopping.sample_at(std::min(start+ns*1e-9,stopping.duration()),p.position,p.velocity,p.acceleration),"represented stop knot");interval.push_back(p);}
++      if(stopping.finished()){stop_active=false;smooth.reset();output=ruckig::OutputParameter<6>();}
++      if(!legacy&&task_pose_check(m.sample(eigen(interval.back().position)),raw,anchor,d,cfg,.008,false)!=TaskReason::None)++tolerance_brakes;
++    }
++    const auto final_stop=brake(interval.back());std::vector<ServoIntervalPoint> samples=interval;
++    for(double time:final_stop.validation_times()){ServoIntervalPoint p;final_stop.sample_at(time,p.position,p.velocity,p.acceleration);samples.push_back(p);}
++    size_t checked;validate_servo_scene_samples(*m.scene,m.group,m.robot->getLinkModel("tcp"),m.vm,m.am,0.,samples,&parallel,[]{},checked);
++    // The feedback in this fixture is the delayed queue head, not the newly
++    // generated command. Final following-error checks must see that delay too.
++    const auto next=interval.back();guard.check(next.position,queue.front().position,.008);
++    require(interval.front().time_ns==0&&interval.back().time_ns==8000000,"complete native interval");
++    for(int i=0;i<6;++i){
++      max_q_continuity=std::max(max_q_continuity,std::abs(interval.front().position[i]-tail.position[i]));
++      max_v_continuity=std::max(max_v_continuity,std::abs(interval.front().velocity[i]-tail.velocity[i]));
++      max_a_continuity=std::max(max_a_continuity,std::abs(interval.front().acceleration[i]-tail.acceleration[i]));
++    }
++    require(std::max({max_q_continuity,max_v_continuity,max_a_continuity})<=1e-8,"native q/v/a continuity");
++    // Count sub-cycle extrema and jerk segments too. A short Ruckig velocity
++    // transition can start and end with a=0 inside one 8 ms period.
++    for(size_t k=0;k<interval.size();++k)for(int i=0;i<6;++i){
++      max_v=std::max(max_v,std::abs(interval[k].velocity[i]));
++      max_a=std::max(max_a,std::abs(interval[k].acceleration[i]));
++      if(k&&interval[k].time_ns>interval[k-1].time_ns)
++        max_j=std::max(max_j,std::abs(interval[k].acceleration[i]-interval[k-1].acceleration[i])/
++          ((interval[k].time_ns-interval[k-1].time_ns)*1e-9));
++    }
++    require(max_v<=m.vm[0]+1e-8&&max_a<=m.am[0]+1e-8&&max_j<=m.jm[0]+1e-3,"native sub-cycle dynamics");
++    const int side=side_of(next.position[4]);if(side&&last_side&&side!=last_side)++crossings;if(side)last_side=side;
++    const double change=(m.sample(eigen(next.position)).pose.translation()-anchor.pose.translation()).norm();
++    tail=next;queue.push_back(tail);queue.pop_front();
++    const auto actual=m.sample(eigen(queue.front().position));const auto error=task_log(raw.linear()*actual.pose.linear().transpose());
++    position_error=(raw.translation()-actual.pose.translation()).norm();orientation_error=error.norm();
++    const double retained=(d.plane.transpose()*error).norm();max_position=std::max(max_position,position_error);max_orientation=std::max(max_orientation,orientation_error);max_retained=std::max(max_retained,retained);
++    if(change<.0000005&&position_error>.002)stall+=.008;else stall=0.;longest_stall=std::max(longest_stall,stall);
++    const double us=std::chrono::duration<double,std::micro>(Clock::now()-begin).count();cycles.push_back(us);if(us>6000.)++timeouts;
++    trace<<std::setprecision(12)<<t<<','<<tail.position[4]<<','<<position_error<<','<<orientation_error<<','<<retained<<','<<d.weak.dot(error)<<','<<d.condition<<','<<d.position_sigma<<','<<d.retained_sigma<<','<<d.weak_sigma<<','<<solution.low_weight<<','<<solution.active<<','<<solution.recovering<<','<<took_candidate<<','<<reason<<','<<us<<'\n';
++  }}catch(const std::exception& e){failure=e.what();}
++  const double cap=cfg.allow_relaxation?cfg.max_orientation_error:.002;
++  const bool full_pose_completion=test.name=="normal"||test.name=="normal_pose"||test.name=="exit_recovery_low_bandwidth";
++  const bool complete=failure.empty()&&position_error<=.002&&orientation_error<=(full_pose_completion?.002:cap)&&
++    (!full_pose_completion||!solution.active)&&max_orientation<=cap+1e-9&&max_retained<=cfg.retained_orientation_error+1e-9;
++  summary<<test.name<<','<<method<<','<<complete<<','<<position_error<<','<<orientation_error<<','<<max_position<<','<<max_orientation<<','<<max_retained<<','<<accepted<<','<<rejected<<','<<tolerance_brakes<<','<<longest_stall<<','<<max_v<<','<<max_a<<','<<max_j<<','<<min_p<<','<<min_r<<','<<transitions<<','<<crossings<<','<<(cycles.empty()?0.:percentile(cycles,.95))<<','<<(cycles.empty()?0.:percentile(cycles,.99))<<','<<(cycles.empty()?0.:percentile(cycles,1.))<<','<<timeouts<<','<<max_q_continuity<<','<<max_v_continuity<<','<<max_a_continuity<<','<<failure<<'\n';summary.flush();
++  std::ofstream events(out+"/"+test.name+"_"+method+"_reasons.txt");for(const auto& [why,count]:reasons)events<<why<<' '<<count<<'\n';
++}
++void recorded_snapshots(Model& model,const std::string& path,const std::string& output){
++  const auto source=YAML::LoadFile(path);const auto rows=source["rows"];
++  std::ofstream trace(output+"/snapshot_probe.csv");
++  trace<<"index,monotonic,input_stamp,method,condition,raw_position_m,raw_orientation_rad,reference_orientation_rad,measured_position_m,measured_orientation_rad,raw_reference_orientation_rad,static_reason,delta_norm,solve_us\n";
++  size_t index=0;
++  for(const auto& row:rows){
++    TaskQ q;for(int i=0;i<6;++i)q[i]=row["command_q_rad"][i].as<double>();
++    auto pose=[](const YAML::Node& value){Eigen::Isometry3d p=Eigen::Isometry3d::Identity();
++      for(int i=0;i<3;++i)p.translation()[i]=value["position_m"][i].as<double>();const auto r=value["quaternion_xyzw"];
++      Eigen::Quaterniond quaternion(r[3].as<double>(),r[0].as<double>(),r[1].as<double>(),r[2].as<double>());
++      require(std::abs(quaternion.norm()-1.)<1e-5,"recorded quaternion");p.linear()=quaternion.normalized().toRotationMatrix();return p;};
++    const auto raw=pose(row["requested_target_base_link"]),reference=pose(row["target_base_link"]);
++    const auto actual=model.sample(q);TaskQ measured_q;
++    for(int i=0;i<6;++i)measured_q[i]=row["measured_q_rad"][i].as<double>();
++    const auto measured=model.sample(measured_q);
++    TaskQ step;step.head<3>()=(reference.translation()-actual.pose.translation())*(.008/.24);
++    step.tail<3>()=task_log(reference.linear()*actual.pose.linear().transpose())*(.008/.24);
++    const double raw_error=task_log(raw.linear()*actual.pose.linear().transpose()).norm();
++    for(const auto& method:{"B","C"}){
++      PartitionedConfig cfg;cfg.reconstruction=std::string(method)=="C";PartitionedTask solver(cfg);
++      const auto begin=Clock::now();auto solved=solver.solve(q,step,.008,[&](const TaskQ& value){return model.sample(value);},raw_error);
++      auto reason=solved.reason;if(reason==TaskReason::None)reason=task_pose_check(measured,raw,actual,solved.partition,cfg,0.,false,false);
++      const double us=std::chrono::duration<double,std::micro>(Clock::now()-begin).count();
++      trace<<std::setprecision(17)<<index<<','<<row["monotonic"].as<double>()<<','<<row["requested_target_base_link"]["source_stamp"].as<double>()<<','<<method<<','<<solved.partition.condition<<','
++        <<(raw.translation()-actual.pose.translation()).norm()<<','<<raw_error<<','<<task_log(reference.linear()*actual.pose.linear().transpose()).norm()<<','
++        <<(raw.translation()-measured.pose.translation()).norm()<<','<<task_log(raw.linear()*measured.pose.linear().transpose()).norm()<<','
++        <<task_log(raw.linear()*reference.linear().transpose()).norm()<<','<<task_reason(reason)<<','<<solved.delta.norm()<<','<<us<<'\n';
++    }++index;
++  }
++  std::cout<<"Re-evaluated "<<rows.size()<<" recorded target/q snapshots, B and C. Missing timestamps/velocities/identities are not reconstructed; no continuous replay or final-command acceptance claimed.\n";
++}
++int main(int argc,char** argv){try{
++  require(argc==3||argc==4,"usage: package_source output_directory [recorded_snapshots.json]");Model model(argv[1]);
++  if(argc==4){recorded_snapshots(model,argv[3],argv[2]);return 0;}
++  mathematics(model,argv[2]);
++  std::vector<Case> cases;auto q=model.reference;
++  cases.push_back({"normal",q,"position",.01});
++  cases.push_back({"normal_pose",q,"pose",.01,true});
++  q[4]=-.06;cases.push_back({"zero_cross",q,"cross",.12});cases.push_back({"zero_reverse",q,"reverse",.12});
++  q[4]=3.141592653589793-.06;cases.push_back({"pi_cross",q,"cross",.12});
++  // Additional low-bandwidth experiment; original faster cases are retained
++  // unchanged, including their failures. No tolerance or protection is widened.
++  q[4]=-.015;cases.push_back({"zero_cross_low_bandwidth",q,"cross",.03});
++  // Separate extended-band fixture, declared before running it: traverse from
++  // -0.015 to +0.435 rad over 60 s, then hold 4 s. Same tolerances/limits; this
++  // tests actual hysteresis exit and recovery, not just crossing q5=0.
++  cases.push_back({"exit_recovery_low_bandwidth",q,"cross",.45,false,60.,64.});
++  q[4]=3.141592653589793-.015;cases.push_back({"pi_cross_low_bandwidth",q,"cross",.03});
++  q[4]=0.;cases.push_back({"retained_position",q,"position",.01});cases.push_back({"weak_exhaustion",q,"weak",.14});cases.push_back({"strict_weak",q,"weak",.02,true});
++  q<<-2.3487772685998283,1.2398992460124507,-1.8182652405356021,.9044679783757222,3.008290013928831,-1.951073831049991;
++  cases.push_back({"historical_pose_synthetic_input",q,"position",.01});cases.push_back({"release_resume",q,"release",.01});
++  q=model.reference;q[1]=1.3;q[2]=.6;q[4]=.08;cases.push_back({"tr_boundary",q,"position",.005});
++  std::ofstream summary(std::string(argv[2])+"/comparison.csv");summary<<std::setprecision(12)<<"case,method,complete,final_position_m,final_orientation_rad,max_position_m,max_orientation_rad,max_retained_rad,accepted,rejected,tolerance_brake_cycles,longest_stall_s,max_velocity,max_acceleration,max_jerk,min_position_sigma,min_retained_sigma,transitions,crossings,p95_us,p99_us,max_us,over_6ms,max_q_continuity_rad,max_v_continuity_rad_s,max_a_continuity_rad_s2,failure\n";
++  for(const auto& c:cases)for(const auto& method:{"A_policy","B","C"})simulate(model,c,method,argv[2],summary);
++  std::cout<<"Native comparison finished; mathematical checks="<<checks<<". Review CSV failures; not ROS or physical acceptance.\n";
++}catch(const std::exception& e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}}
+--- a/tools/stage3_ros_test.py
++++ b/tools/stage3_ros_test.py
+@@ -22,6 +22,7 @@
+ 
+ def main():
+     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',required=True)
++    parser.add_argument('--singularity-method',choices=('legacy','partitioned','partitioned_tr'),default='legacy')
+     args=parser.parse_args();out=Path(args.output).resolve();out.mkdir(parents=True,exist_ok=False)
+     os.environ.update(ROS_DOMAIN_ID='191',ROS_LOCALHOST_ONLY='1',ROS_HOME=str(ROOT/'.ros'),
+         ROS_LOG_DIR=str(ROOT/'log/ros'),TMPDIR=str(ROOT/'.tmp'))
+@@ -73,11 +74,13 @@
+     enable=node.create_client(SetBool,'/v3/planning_interface_enabled')
+     log=(out/'ros.log').open('w')
+     command=['ros2','launch','--noninteractive','v3_moveit','bringup.launch.py','mode:=fake','rviz:=false',
++        f'singularity_method:={args.singularity_method}',
+         'guarded_fake:=true','guard_strict:=true',f'guard_audit_path:={out/"guard.jsonl"}',
+         f'runtime_config:={config}','fake_self_collision_proximity_threshold:=0.03',
+         f'diagnostic_output:={out/"decisions"}']
+     process=subprocess.Popen(command,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+     report=dict(passed=False,physical_acceptance=False,mode='fake',planning_scope='declared_simulation',
++        singularity_method=args.singularity_method,
+         package_sha256=source_digest(),command=command,checks=[],cases=[])
+     failure=None
+     def pump(seconds):

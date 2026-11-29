@@ -114,12 +114,12 @@ QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}
 class WorkbenchView:
     def build_ui(self):
         self.setWindowTitle('V3 Operator · JAKA S5 遥操作');self.resize(1440,900);self.setMinimumSize(1190,780)
-        self.feedback_at=0;self.job_started_at=0;self.last_op_at=0
+        self.feedback_at=0;self.job_started_at=0;self.last_op_at=0;self.protection_at=0
         host=W.QWidget();self.setCentralWidget(host);shell=W.QHBoxLayout(host);shell.setContentsMargins(0,0,0,0);shell.setSpacing(0)
         sidebar=W.QFrame();sidebar.setObjectName('sidebar');sidebar.setFixedWidth(170);side=W.QVBoxLayout(sidebar);side.setContentsMargins(16,30,16,22);side.setSpacing(8)
         side.addWidget(label('V3','brand'));side.addWidget(label('OPERATOR CONSOLE','brandSub'));side.addSpacing(40)
-        self.nav=[None]*5
-        for i,name in ((0,'遥操作'),(4,'灵巧手抓握'),(1,'设备连接'),(2,'检查与验收'),(3,'运行日志')):
+        self.nav=[None]*6
+        for i,name in ((0,'遥操作'),(4,'灵巧手抓握'),(5,'语音控制'),(1,'设备连接'),(2,'检查与验收'),(3,'运行日志')):
             button=W.QPushButton(name);button.setObjectName('nav');button.setCheckable(True);button.setAutoExclusive(True);button.clicked.connect(lambda _,n=i:self.set_page(n));side.addWidget(button);self.nav[i]=button
         side.addStretch();side.addWidget(label('JAKA S5  ×  Quest 3S','muted'));side.addWidget(label('Ubuntu 24.04\nROS 2 Jazzy','muted'));shell.addWidget(sidebar)
         column=W.QVBoxLayout();column.setContentsMargins(0,0,0,0);column.setSpacing(0);shell.addLayout(column,1)
@@ -128,7 +128,7 @@ class WorkbenchView:
         self.mode=W.QComboBox();self.mode.addItems(['仿真 · 模拟硬件','真机 · JAKA S5']);self.mode.currentIndexChanged.connect(self.mode_changed);bar.addWidget(self.mode);column.addWidget(top)
         content=W.QHBoxLayout();content.setContentsMargins(28,26,28,20);content.setSpacing(22);column.addLayout(content,1)
         self.pages=W.QStackedWidget();content.addWidget(self.pages,1)
-        for page in (self.teleop_page(),self.device_page(),self.check_page(),self.log_page(),self.grasp_page()):
+        for page in (self.teleop_page(),self.device_page(),self.check_page(),self.log_page(),self.grasp_page(),self.voice_page()):
             page.layout().setSizeConstraint(W.QLayout.SetMinimumSize)
             scroll=W.QScrollArea();scroll.setWidgetResizable(True);scroll.setWidget(page);self.pages.addWidget(scroll)
         controls,box=frame();self.session_controls=controls;controls.setFixedWidth(290);box.setSpacing(8);content.addWidget(controls)
@@ -146,6 +146,10 @@ class WorkbenchView:
         bottom=W.QHBoxLayout();bottom.setContentsMargins(28,0,28,15);self.footer=label('工作台待机  ·  打开界面不会启动控制','muted');bottom.addWidget(self.footer);bottom.addStretch();bottom.addWidget(label('1:1 位姿映射  /  Servo','muted'));column.addLayout(bottom)
         for button in self.findChildren(W.QPushButton):button.setMinimumHeight(max(40,button.minimumHeight()))
         self.setStyleSheet(STYLE);self.set_page(0)
+    def voice_page(self):
+        from operator_voice import VoicePage
+        self.voice = VoicePage(preview=self.preview)
+        return self.voice
     def page_base(self,title,subtitle):
         page=W.QWidget();layout=W.QVBoxLayout(page);layout.setContentsMargins(0,0,0,0);layout.setSpacing(18);layout.addWidget(label(title,'heading'));layout.addWidget(label(subtitle,'muted'));return page,layout
     def teleop_page(self):
@@ -187,16 +191,26 @@ class WorkbenchView:
         self.logs=W.QPlainTextEdit();self.logs.setReadOnly(True);self.logs.setMaximumBlockCount(2000);self.logs.setPlaceholderText('启动会话后显示运行日志。');layout.addWidget(self.logs,1);return page
     def set_page(self,index):
         self.pages.setCurrentIndex(index);self.nav[index].setChecked(True)
-        if hasattr(self,'session_controls'):self.session_controls.setVisible(index!=4)
+        self.mode.setVisible(index != 5);self.mode_badge.setVisible(index != 5)
+        if hasattr(self,'session_controls'):self.session_controls.setVisible(index not in (4,5))
         if index==2 and hasattr(self,'access_next'):
             self.request_access_probe();self.refresh()
     def mode_changed(self):
         if not hasattr(self,'site'):return
         self.site.setChecked(False);self.refresh()
+    def set_phase_title(self, text, notice=None):
+        self.phase_label.setText(text)
+        level = ('halt' if notice['halt'] else 'warning') if notice else ''
+        if self.phase_label.property('protectionLevel') != level:
+            self.phase_label.setProperty('protectionLevel', level)
+            self.phase_label.style().unpolish(self.phase_label)
+            self.phase_label.style().polish(self.phase_label)
     def refresh_view(self,busy,hardware):
         self.mode_badge.setText('真机模式' if hardware else '仿真模式');self.mode_badge.setStyleSheet('color:#a56b1c;background:#fff4df;border-color:#efdbb9;' if hardware else '')
         self.site_hint.setVisible(hardware)
-        self.phase_label.setText('停止中' if self.stop_requested and busy else '运行中' if busy else '待机')
+        if not busy or self.stop_requested or not self.protection_at:
+            self.set_phase_title('停止中' if self.stop_requested and busy else '运行中' if busy else '待机')
+            self.protection_at=0
         self.footer.setText(('真机' if hardware else '仿真')+'会话运行中' if busy else '工作台待机  ·  打开界面不会启动控制')
         if not busy:
             if self.pages.currentIndex()==2:self.check_summary.setText(self.report_summary())
@@ -222,10 +236,22 @@ class WorkbenchView:
             for item,value in zip(self.joint_values,values):item.setText(f'{value:.1f}°')
         elif 'joint_feedback_fresh' in event:self.clear_feedback()
         mode=event.get('control_mode');modes={'BOOT':'启动中','IDLE':'待操作','FOLLOW':'跟随中','STOPPING':'减速停止','FAULT':'故障','HOLD':'保持中'}
-        if mode and not self.stop_requested:self.phase_label.setText(modes.get(mode,mode))
+        if 'guide_phase' in event and not self.stop_requested:
+            notice = event.get('protection')
+            self.protection_at = now if notice else 0
+            phases = dict(tracking='手柄追踪中断', software_stop='摇杆软件停止', waiting_feedback='等待控制器反馈',
+                          release='等待松开 Grip', paused='已暂停', ready='已就绪', braking='正在停稳', engaging='正在接入跟随')
+            title = notice['title'] if notice else phases.get(event['guide_phase'], modes.get(mode, mode or '正在启动'))
+            self.set_phase_title(title, notice)
+        elif mode and not self.stop_requested:
+            self.set_phase_title(modes.get(mode,mode))
         if event.get('error'):self.latest_event.setText(event.get('message',''))
     def tick_view(self):
         if self.job is not None:
             elapsed=max(0,int(time.monotonic()-self.job_started_at));self.elapsed.setText(f'{elapsed//60:02d}:{elapsed%60:02d}')
+            if self.protection_at and time.monotonic()-self.protection_at>1.5 and not self.stop_requested:
+                self.protection_at=0
+                self.set_phase_title('等待控制器反馈')
+                self.status.setText('保护状态反馈已过期。')
         if self.feedback_at and time.monotonic()-self.feedback_at>2:self.clear_feedback()
         self.plot.update()

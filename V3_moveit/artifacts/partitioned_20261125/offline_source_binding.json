@@ -1,0 +1,11 @@
+{
+  "passed": true,
+  "tests": 37,
+  "failures": 0,
+  "errors": 0,
+  "package_sha256": "114d4cb1292ca7f4675c2ea8f44f13b21c118feb9c28e5bb1ec565881cb58f3b",
+  "robot_connections": 0,
+  "robot_commands": 0,
+  "ros_built": false,
+  "note": "Pure logic/model checks; no ROS compilation or physical acceptance implied"
+}

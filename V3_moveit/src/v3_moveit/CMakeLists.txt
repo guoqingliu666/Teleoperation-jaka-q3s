@@ -16,6 +16,7 @@ find_package(moveit_core REQUIRED)
 find_package(ruckig CONFIG REQUIRED)
 find_package(moveit_servo REQUIRED)
 find_package(moveit_ros_planning REQUIRED)
+find_package(moveit_ros_move_group REQUIRED)
 find_package(control_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(std_srvs REQUIRED)
@@ -36,7 +37,7 @@ set_target_properties(v3_jaka_system PROPERTIES INSTALL_RPATH "$ORIGIN/jaka")
 pluginlib_export_plugin_description_file(hardware_interface jaka_system.xml)
 install(TARGETS v3_jaka_system LIBRARY DESTINATION lib)
 install(FILES "${JAKA_SDK_ROOT}/lib/libjakaAPI.so" DESTINATION lib/jaka)
-# Test-only final command audit. Keep this library independent of the robot SDK.
+# Strict simulation and final command audit. Never link this library to the robot SDK.
 add_library(v3_guarded_generic_system SHARED cpp/guarded_generic_system.cpp)
 target_include_directories(v3_guarded_generic_system PRIVATE include)
 ament_target_dependencies(v3_guarded_generic_system rclcpp rclcpp_lifecycle hardware_interface pluginlib)
@@ -44,6 +45,11 @@ target_link_libraries(v3_guarded_generic_system hardware_interface::mock_compone
 target_link_options(v3_guarded_generic_system PRIVATE "LINKER:--no-undefined")
 pluginlib_export_plugin_description_file(hardware_interface guarded_generic_system.xml)
 install(TARGETS v3_guarded_generic_system LIBRARY DESTINATION lib)
+
+add_executable(v3_guarded_generic_tests EXCLUDE_FROM_ALL ../../tools/guarded_generic_tests.cpp)
+target_include_directories(v3_guarded_generic_tests PRIVATE include)
+ament_target_dependencies(v3_guarded_generic_tests rclcpp rclcpp_lifecycle hardware_interface pluginlib)
+target_link_libraries(v3_guarded_generic_tests hardware_interface::mock_components)
 
 add_library(v3_path_ruckig_retiming SHARED cpp/path_ruckig_retiming.cpp)
 target_include_directories(v3_path_ruckig_retiming PRIVATE include)
@@ -76,13 +82,27 @@ target_include_directories(v3_stop_envelope_tests PRIVATE include)
 ament_target_dependencies(v3_stop_envelope_tests moveit_core pluginlib)
 target_link_libraries(v3_stop_envelope_tests ruckig::ruckig)
 
+add_library(v3_observed_servo STATIC
+  vendor/observed_servo/src/servo.cpp vendor/observed_servo/src/collision_monitor.cpp
+  vendor/observed_servo/src/utils/command.cpp vendor/observed_servo/src/utils/common.cpp)
+target_include_directories(v3_observed_servo PUBLIC vendor/observed_servo/include PRIVATE include)
+ament_target_dependencies(v3_observed_servo moveit_servo)
 add_executable(v3_fixed_servo_node cpp/fixed_servo_node.cpp)
 target_include_directories(v3_fixed_servo_node PRIVATE include)
 ament_target_dependencies(v3_fixed_servo_node rclcpp moveit_servo moveit_ros_planning moveit_core
   control_msgs geometry_msgs std_msgs std_srvs trajectory_msgs moveit_msgs)
-target_link_libraries(v3_fixed_servo_node ruckig::ruckig)
+target_link_libraries(v3_fixed_servo_node ruckig::ruckig v3_observed_servo)
 target_link_options(v3_fixed_servo_node PRIVATE "LINKER:--no-undefined")
 install(TARGETS v3_fixed_servo_node DESTINATION lib/${PROJECT_NAME})
+
+add_executable(v3_move_group cpp/move_group_lifecycle.cpp)
+ament_target_dependencies(v3_move_group moveit_ros_move_group)
+install(TARGETS v3_move_group DESTINATION lib/${PROJECT_NAME})
+
+add_executable(v3_observed_servo_tests EXCLUDE_FROM_ALL ../../tools/observed_servo_tests.cpp)
+target_include_directories(v3_observed_servo_tests PRIVATE include)
+ament_target_dependencies(v3_observed_servo_tests moveit_servo)
+target_link_libraries(v3_observed_servo_tests v3_observed_servo yaml-cpp)
 
 add_executable(v3_servo_interval_tests EXCLUDE_FROM_ALL ../../tools/servo_interval_tests.cpp)
 target_include_directories(v3_servo_interval_tests PRIVATE include)
@@ -92,8 +112,32 @@ target_link_libraries(v3_servo_interval_tests ruckig::ruckig)
 add_executable(v3_edg_feedback_tests EXCLUDE_FROM_ALL ../../tools/edg_feedback_tests.cpp)
 target_include_directories(v3_edg_feedback_tests PRIVATE include)
 
+add_executable(v3_following_governor_tests EXCLUDE_FROM_ALL ../../tools/following_governor_tests.cpp)
+target_include_directories(v3_following_governor_tests PRIVATE include)
+target_link_libraries(v3_following_governor_tests ruckig::ruckig)
+
+add_executable(v3_singularity_governor_tests EXCLUDE_FROM_ALL ../../tools/singularity_governor_tests.cpp)
+target_include_directories(v3_singularity_governor_tests PRIVATE include)
+ament_target_dependencies(v3_singularity_governor_tests rclcpp moveit_core moveit_servo pluginlib)
+target_link_libraries(v3_singularity_governor_tests ruckig::ruckig yaml-cpp)
+
+add_executable(v3_partitioned_native_tests EXCLUDE_FROM_ALL ../../tools/partitioned_native_tests.cpp)
+target_include_directories(v3_partitioned_native_tests PRIVATE include)
+ament_target_dependencies(v3_partitioned_native_tests moveit_core)
+target_link_libraries(v3_partitioned_native_tests ruckig::ruckig yaml-cpp)
+
+add_executable(v3_joint_limit_governor_tests EXCLUDE_FROM_ALL ../../tools/joint_limit_governor_tests.cpp)
+target_include_directories(v3_joint_limit_governor_tests PRIVATE include)
+ament_target_dependencies(v3_joint_limit_governor_tests moveit_core moveit_servo)
+target_link_libraries(v3_joint_limit_governor_tests ruckig::ruckig)
+
+add_executable(v3_servo_fixture_probe EXCLUDE_FROM_ALL ../../tools/servo_fixture_probe.cpp)
+target_include_directories(v3_servo_fixture_probe PRIVATE include)
+ament_target_dependencies(v3_servo_fixture_probe rclcpp moveit_core moveit_servo pluginlib)
+target_link_libraries(v3_servo_fixture_probe ruckig::ruckig yaml-cpp)
+
 ament_python_install_package(v3_moveit)
-install(PROGRAMS scripts/quest_bridge scripts/supervisor scripts/scene_loader scripts/synthetic_quest
+install(PROGRAMS scripts/planning_readiness scripts/decision_recorder scripts/quest_bridge scripts/supervisor scripts/scene_loader scripts/synthetic_quest
   DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch config description DESTINATION share/${PROJECT_NAME})
 install(FILES jaka_system.xml DESTINATION share/${PROJECT_NAME})

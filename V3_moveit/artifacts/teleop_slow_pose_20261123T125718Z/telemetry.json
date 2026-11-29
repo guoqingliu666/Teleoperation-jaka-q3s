@@ -1,0 +1,27 @@
+{
+  "received_monotonic": 3742.730734027,
+  "mode": "hardware",
+  "position": [
+    5.363257165038414,
+    1.6589529073131302,
+    -2.121674598601867,
+    1.6004669240788003,
+    2.8563360406438396,
+    -1.20658101848872
+  ],
+  "velocity": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "input_received_monotonic": 3742.727953949,
+  "input_reason": "TRACKING_LOST",
+  "input_age_s": 0.00792652200016164,
+  "guide_phase": "waiting_feedback",
+  "guide_updated": 3743.865063855,
+  "session_started": 3673.314939022,
+  "check_instruction": ""
+}

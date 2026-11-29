@@ -1,0 +1,25 @@
+# Synthetic fake experiment tolerances, NOT physical task qualification.
+# Select legacy / partitioned / partitioned_tr at launch; no live switch.
+allow_relaxation: true
+direction_rule: effective_rotation_weak_axis
+max_orientation_error: 0.08726646259971647
+strict_orientation_error: 0.002
+retained_orientation_error: 0.01
+relaxation_rate: 0.08
+recovery_rate: 0.05
+path_tolerance: 0.002
+characteristic_length: 0.5
+position_sigma_floor: 0.03
+retained_sigma_floor: 0.06
+weak_drop: 0.03
+weak_full: 0.12
+weak_exit: 0.16
+exit_cycles: 10
+weak_gap: 0.01
+wrist_angle: 0.4
+position_boundary: 0.02
+position_width: 0.02
+rotation_boundary: 0.08
+rotation_width: 0.08
+elbow_floor: 0.03
+shoulder_floor: 0.015

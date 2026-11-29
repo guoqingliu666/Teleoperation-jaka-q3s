@@ -13,6 +13,7 @@ ROOT=Path(__file__).resolve().parents[1]
 class Panel(AccessWorkflow,StudioView,W.QMainWindow):
     def __init__(self,preview=False):
         super().__init__();self.preview=preview;self.job=None;self.auth=None;self.start_after_auth=False;self.sock=None;self.position=0;self.pending_line="";self.status_input_at=0;self.stop_requested=False;self.tool_notices=set();self.tool_dialog=None
+        self.session_follow_speed=None
         self.quest_link=QuestLink(self);self.arm_control=ArmControl(self);self.build_ui();self.build_access_controls();self.apply_theme()
         self.arm_control.changed.connect(self.refresh_arm_control)
         self.quest_link.changed.connect(self.refresh_quest_link)
@@ -59,8 +60,14 @@ class Panel(AccessWorkflow,StudioView,W.QMainWindow):
             if self.mode.currentIndex()==mode:self.launch(task)
         if self.arm_control.after_poll(resume):return
         argv=['bash','tools/operator_ros.sh','python3','-B','tools/operator_session.py','--task',task]
+        self.session_follow_speed=self.prefs.data['follow_tcp_mm_s'] if task=='teleop' else None
+        if self.session_follow_speed is not None:argv.extend(['--follow-tcp-mm-s',str(self.session_follow_speed)])
         if hardware:argv.append('--hardware')
         self.launch_command(argv,'正在启动'+('真机' if hardware else '仿真')+'。')
+        self.reset_simulated_hand()
+        if not hardware:
+            self.reset_grasp_input();self.action_editor.timer.stop();self.action_editor.play.setText('▶ 预览')
+        self.write_scene(False)
         self.using_hardware_teleop=bool(hardware and task=='teleop' and self.job is not None)
         self.hand_teleop=bool(self.using_hardware_teleop and self.grasp.persistent and self.device_boxes['hand'].isChecked())
         wants_control=(self.grasp.initial_source!='disabled' if self.grasp.mode=='workspace' else self.grasp.mode!='monitor')
@@ -161,6 +168,7 @@ class Panel(AccessWorkflow,StudioView,W.QMainWindow):
         dialog.finished.connect(lambda *_:setattr(self,'tool_dialog',None));dialog.show()
     def stop_session(self):
         stopped=[]
+        self.reset_simulated_hand()
         self.start_after_auth=False
         self.pending_hand_mode=None;self.pending_grasp=None;self.pending_manual_target=None;self.grasp_transition+=1
         if self.grasp.process is not None:
@@ -197,9 +205,11 @@ class Panel(AccessWorkflow,StudioView,W.QMainWindow):
         if event.get('recovery_kind'):self.show_tool_notice(event['recovery_kind'],event['message'])
         if event.get('canceled') or event.get('passed'):self.session_terminal=event.get('message','');self.session_instruction=''
         if event.get('cleanup_warning'):self.session_cleanup_warning=True
-        if not self.stop_requested:self.status.setText(self.session_instruction or event['message'])
+        if not self.stop_requested:
+            notice = event.get('protection')
+            self.status.setText(notice['detail'] if notice and notice['halt'] else self.session_instruction or event['message'])
         if event.get('joint_degrees'):self.joint_label.setText('关节角（°）：  '+'  ·  '.join(str(v) for v in event['joint_degrees']))
-        if 'input_reason' in event:self.input_label.setText({'RELEASED':'Grip 已松开','TRACKING_LOST':'手柄未跟踪','SOFTWARE_STOP':'摇杆软件停止','HELD':'Grip 握持中'}.get(event['input_reason'],event['input_reason']))
+        if 'input_reason' in event:self.input_label.setText({'RELEASED':'Grip 已松开','TRACKING_LOST':'手柄未跟踪','SOFTWARE_STOP':'摇杆软件停止','HELD':'Grip 握持中','FOLLOWING':'Grip 握持中','FOLLOWING_LIMITED':'跟随受限，已限制目标积累','WAIT_ROBOT_READY':'等待就绪，松开 Grip 后重新握持'}.get(event['input_reason'],event['input_reason']))
     def tick(self):
         self.tick_view();self.poll_access();self.poll_arm_connection()
         if self.auth is not None and self.auth.poll() is not None:
@@ -220,7 +230,7 @@ class Panel(AccessWorkflow,StudioView,W.QMainWindow):
                             self.consume_event(json.loads(line[3:]))
                         except (ValueError,KeyError):pass
             if finished_code is not None:
-                code=finished_code;self.job=None;self.logfile.close()
+                code=finished_code;self.job=None;self.session_follow_speed=None;self.logfile.close()
                 self.session_finished(code)
             return
         if self.preview:return
@@ -246,18 +256,23 @@ class Panel(AccessWorkflow,StudioView,W.QMainWindow):
         if self.hand.process is not None:
             event.ignore();self.hand.disconnect_device();self.message('正在断开 DH116，请在断开完成后关闭窗口。');return
         if getattr(self,'about_dialog',None) is not None:self.about_dialog.close()
+        self.voice.close()
         self.quest_link.stop();self.close_grasp();self.stop_access_probe();self.close_input();self.stop_monitor();self.scene.stop();event.accept()
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--snapshot');parser.add_argument('--snapshot-live');parser.add_argument('--monitor',action='store_true');parser.add_argument('--page',choices=['teleop','devices','checks','logs','grasp'],default='teleop');args=parser.parse_args();os.chdir(ROOT)
+    parser=argparse.ArgumentParser();parser.add_argument('--snapshot');parser.add_argument('--snapshot-live');parser.add_argument('--monitor',action='store_true');parser.add_argument('--start-simulation',action='store_true');parser.add_argument('--page',choices=['teleop','devices','checks','logs','grasp','voice'],default='teleop');args=parser.parse_args();os.chdir(ROOT)
     lock=(ROOT/'.cache/operator/panel.lock').open('w')
     if not (args.snapshot or args.snapshot_live):
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:raise SystemExit('上位机已打开，请使用已有窗口。')
     W.QApplication.setAttribute(QtCore.Qt.AA_EnableHighDpiScaling);W.QApplication.setAttribute(QtCore.Qt.AA_UseHighDpiPixmaps)
     QtGui.QGuiApplication.setHighDpiScaleFactorRoundingPolicy(QtCore.Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
-    app=W.QApplication(sys.argv[:1]);app.setFont(QtGui.QFont('Noto Sans CJK SC',10));panel=Panel(preview=bool(args.snapshot or args.snapshot_live));panel.show();panel.set_page(['teleop','devices','checks','logs','grasp'].index(args.page));panel.refresh()
+    app=W.QApplication(sys.argv[:1]);app.setFont(QtGui.QFont('Noto Sans CJK SC',10));panel=Panel(preview=bool(args.snapshot or args.snapshot_live));panel.show();panel.set_page(['teleop','devices','checks','logs','grasp','voice'].index(args.page));panel.refresh()
     if args.monitor and not panel.preview:panel.start_monitor()
+    if args.start_simulation and not panel.preview:
+        # The one-click launcher always selects fake, even after hardware use.
+        panel.mode.setCurrentIndex(0);panel.site.setChecked(False)
+        QtCore.QTimer.singleShot(500,lambda:panel.launch('teleop'))
     if args.snapshot_live:
         panel.snapshot_live=True
         os.environ["V3_SCENE_CAPTURE"]="1";panel.prefs.write_runtime();panel.scene.start();panel.start_monitor();panel.telemetry_timer.start(30)
