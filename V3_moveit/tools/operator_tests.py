@@ -88,10 +88,15 @@ class Gates(unittest.TestCase):
 
 class DailyStartup(unittest.TestCase):
     def test_fake_start_does_not_depend_on_hardware_regression_gate(self):
-        session=object.__new__(s.Session);session.args=SimpleNamespace(task='teleop',hardware=False);session.check_cancel=MagicMock();session.input_ready=MagicMock();session.run_child=MagicMock()
+        session=object.__new__(s.Session);session.args=SimpleNamespace(task='teleop',hardware=False,follow_tcp_mm_s=1550);session.check_cancel=MagicMock();session.input_ready=MagicMock();session.run_child=MagicMock()
         with tempfile.TemporaryDirectory(dir=s.ROOT/'.tmp') as tmp,patch.object(s,'ROOT',Path(tmp)),patch('check_ros_pass.validate_reports',side_effect=RuntimeError('old digest')) as gate,patch.object(s,'assert_domain_empty'):
             (Path(tmp)/'.cache/operator').mkdir(parents=True);(Path(tmp)/'site_ubuntu.yaml').write_text('auto_replan: false\n')
+            session.out=Path(tmp)/'session'
             session.execute();gate.assert_not_called();session.input_ready.assert_called_once();self.assertIn('mode:=fake',session.run_child.call_args.args[0])
+            self.assertIn('follow_tcp_mm_s:=1550',session.run_child.call_args.args[0])
+            self.assertIn('guarded_fake:=true',session.run_child.call_args.args[0])
+            self.assertIn('guard_strict:=true',session.run_child.call_args.args[0])
+            self.assertIn('guard_audit_path:='+str(session.out/'guard.jsonl'),session.run_child.call_args.args[0])
     def test_readiness_reuses_saved_acceptance_without_runtime_cache(self):
         import operator_readiness as readiness
         with patch('check_ros_pass.validate_reports'),patch('hardware_current_preflight.validate'),patch.object(readiness,'validate_live_fake',side_effect=RuntimeError('diagnostic changed')),patch.object(readiness,'acceptance_report',side_effect=RuntimeError('diagnostic replaced')),patch.object(readiness,'read',return_value={}),patch.object(readiness,'saved_acceptance',return_value={'teleoperation_ready':True}):
@@ -102,15 +107,18 @@ class DailyStartup(unittest.TestCase):
         with patch('check_ros_pass.validate_reports'),patch('hardware_current_preflight.validate'),patch.object(readiness,'validate_live_fake',side_effect=RuntimeError('diagnostic changed')),patch.object(readiness,'acceptance_report',side_effect=RuntimeError('diagnostic replaced')),patch.object(readiness,'read',return_value={}),patch.object(readiness,'saved_acceptance',side_effect=RuntimeError('old source')):
             state=readiness.probe();self.assertFalse(state['accepted']['ok']);self.assertFalse(state['fake']['ok']);self.assertFalse(state['hardware']['ok'])
     def test_daily_hardware_start_checks_current_runtime_and_input_without_dev_reports(self):
-        session=object.__new__(s.Session);session.args=SimpleNamespace(task='teleop',hardware=True)
+        session=object.__new__(s.Session);session.args=SimpleNamespace(task='teleop',hardware=True,follow_tcp_mm_s=3000)
         session.check_cancel=MagicMock();session.input_ready=MagicMock();session.run_child=MagicMock()
         with tempfile.TemporaryDirectory(dir=s.ROOT/'.tmp') as tmp,patch.object(s,'ROOT',Path(tmp)):
             root=Path(tmp);(root/'.cache/operator').mkdir(parents=True);(root/'src/v3_moveit/config').mkdir(parents=True)
+            session.out=root/'session'
             (root/'site_ubuntu.yaml').write_text('robot_ip: 192.168.110.224\n')
             (root/'src/v3_moveit/config/runtime.yaml').write_text('auto_replan: true\nrobot_ip: 192.168.110.224\n')
             with patch('hardware_hold_check.validate_site') as route,patch.object(s,'assert_domain_empty') as domain,patch('resource.getrlimit',return_value=(50,50)),patch.object(session,'prepare',side_effect=AssertionError('commissioning')),patch('check_ros_pass.validate_reports',side_effect=AssertionError('dev reports')),patch.object(s,'saved_acceptance',side_effect=AssertionError('acceptance')):
                 session.execute();route.assert_called_with(root);domain.assert_called_once();session.input_ready.assert_called_once()
                 argv=session.run_child.call_args.args[0];self.assertIn('mode:=hardware',argv);self.assertIn('payload_config:='+str(root/'src/v3_moveit/config/payload.json'),argv)
+                self.assertIn('follow_tcp_mm_s:=3000',argv)
+                self.assertIn('diagnostic_output:='+str(session.out/'decisions'),argv)
                 self.assertFalse((root/'artifacts').exists())
                 session.run_child.reset_mock();route.side_effect=RuntimeError('route changed')
                 with self.assertRaisesRegex(RuntimeError,'route changed'):session.execute()
@@ -225,6 +233,21 @@ class Access(unittest.TestCase):
     def test_instructions_survive_periodic_state_but_not_errors(self):
         p=self.panel();p.consume_event(dict(message='现在松 Grip',instruction='现在松 Grip'));p.consume_event(dict(message='运行状态 FOLLOW',control_mode='FOLLOW'))
         self.assertEqual(p.status.text(),'现在松 Grip');p.consume_event(dict(message='反馈超时',error=True));self.assertEqual(p.status.text(),'反馈超时');p.close()
+    def test_protection_overrides_follow_and_clears_on_release_or_observer_loss(self):
+        from operator_servo_diagnostics import protection
+        p=self.panel()
+        notice=protection('following',4,30.378,30.)
+        event=dict(message=notice['detail'],control_mode='FOLLOW',guide_phase='protection_stop',protection=notice)
+        p.consume_event(dict(message='现在松 Grip',instruction='现在松 Grip'))
+        p.consume_event(event)
+        self.assertEqual(p.phase_label.text(),'奇异保护停机')
+        self.assertIn('30.38',p.status.text())
+        p.consume_event(dict(message='运行状态：IDLE',control_mode='IDLE',guide_phase='paused',protection=None))
+        self.assertEqual(p.phase_label.text(),'已暂停')
+        self.assertEqual(p.status.text(),'现在松 Grip')
+        p.job=MagicMock();p.consume_event(event);p.protection_at-=2;p.tick_view()
+        self.assertIn('等待',p.phase_label.text());self.assertNotIn('30.38',p.status.text())
+        p.job=None;p.close()
     def test_observer_failure_is_presented_in_chinese(self):
         text=json.dumps(dict(passed=False,failure="Production/observer fault: ['Grip held before released-input and stationary READY checkpoint']"))
         self.assertIn('头显显示就绪',s.failure_detail(text));self.assertIn('末端移动超过',s.failure_detail(json.dumps(dict(passed=False,failure='Observed TCP excursion exceeded commissioning exit threshold'))))
@@ -273,6 +296,49 @@ class Access(unittest.TestCase):
 
 class Studio(unittest.TestCase):
     setUpClass=classmethod(Desktop.setUpClass.__func__)
+    def test_follow_speed_page_persists_and_restores_the_next_launch(self):
+        from operator_panel import Panel
+        from operator_settings import Preferences,defaults
+        with tempfile.TemporaryDirectory(dir=s.ROOT/'.tmp') as tmp:
+            path=Path(tmp)/'settings.json'
+            legacy=defaults();legacy.pop('follow_tcp_mm_s');legacy['brightness']=0
+            path.write_text(json.dumps(legacy))
+            for saved in (None,1550):
+                pref=Preferences(path)
+                with patch('operator_studio.Preferences',return_value=pref):panel=Panel(preview=True)
+                try:
+                    panel.show();panel.monitor_buttons[2].click();self.app.processEvents()
+                    self.assertEqual([b.text() for b in panel.monitor_buttons][1:],['触觉监控','跟随速度'])
+                    self.assertTrue(panel.follow_speed.isVisible())
+                    self.assertFalse(panel.scope_controls.isVisible());self.assertFalse(panel.tactile_controls.isVisible())
+                    self.assertEqual((panel.follow_speed.minimum(),panel.follow_speed.maximum()),(100,3000))
+                    self.assertEqual(panel.follow_speed.value(),100 if saved is None else saved)
+                    self.assertEqual(pref.data['brightness'],0)
+                    if saved is None:
+                        panel.preview=False
+                        panel.follow_speed.setValue(1550)
+                        panel.preview=True
+                    with patch.object(panel,'launch_command') as launch:
+                        panel.launch('teleop');argv=launch.call_args.args[0]
+                        self.assertEqual(argv[argv.index('--follow-tcp-mm-s')+1],'1550')
+                        panel.job=MagicMock()
+                        panel.follow_speed.setValue(3000);panel.refresh()
+                        self.assertIn('1,550 mm/s',panel.follow_speed_note.text())
+                        self.assertEqual(panel.follow_speed_value.text(),'3,000 mm/s')
+                        panel.job=None
+                        panel.launch('commission')
+                        self.assertNotIn('--follow-tcp-mm-s',launch.call_args.args[0])
+                    with patch('operator_studio.atomic',side_effect=OSError('read only')):
+                        panel.preview=False
+                        panel.follow_speed.setValue(2000)
+                        panel.preview=True
+                        self.assertEqual(panel.follow_speed.value(),3000)
+                        self.assertIn('保存失败',panel.latest_event.text())
+                finally:panel.job=None;panel.preview=True;panel.close()
+            for bad in (-1,3001,True,2.5,'3000',None):
+                path.write_text(json.dumps(dict(legacy,follow_tcp_mm_s=bad)))
+                restored=Preferences(path).data
+                self.assertEqual((restored['follow_tcp_mm_s'],restored['brightness']),(100,0))
     def test_display_rate_selection_is_bounded_and_persisted(self):
         from operator_settings import Preferences,RATES,validate,defaults
         with tempfile.TemporaryDirectory(dir=s.ROOT/'.tmp') as d, patch('operator_settings.RUNTIME',Path(d)/'runtime.json'):

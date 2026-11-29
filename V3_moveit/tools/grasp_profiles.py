@@ -133,7 +133,12 @@ def targets(profile, trigger):
 
 
 class TriggerInput:
-    """Reject replay/invalid packets; a released trigger is required after reset."""
+    """手指输入门控：新连接、断流、跟踪丢失后，都要先松扳机。
+
+    网页序号只在同一连接内递增。本机 relay 的连接编号用于识别刷新，
+    它的接收时间用于识别 Qt 队列积压；二者不能用读队列的当前时间代替。
+    旧版无 relay 元数据的包仍可读取，但不能用它清除已经建立的连接边界。
+    """
     def __init__(self):
         self.sequence = -1
         self.client_time = None
@@ -142,6 +147,43 @@ class TriggerInput:
         self.released = False
         self.stopped = False
         self.offset = None
+        self.relay_session = None
+        self.error = ''
+
+    def reset(self):
+        """用户重置只解除停止，不能让旧连接/旧序号重新获得发送资格。"""
+        if self.relay_session is None:
+            # 兼容旧版转发器：其网页刷新没有连接标识，只能显式重建时钟。
+            self.__init__()
+        else:
+            self.stopped=False
+            self.released=False
+            self.error=''
+
+    def _received_time(self, packet, now):
+        relay = packet.get('_hand_relay')
+        if relay is None:
+            if self.relay_session is not None:
+                raise ValueError('手指输入缺少当前连接标识')
+            return now
+        if not isinstance(relay, dict):
+            raise ValueError('手指转发信息无效')
+        session, received = relay.get('session'), relay.get('received_monotonic')
+        if type(session) is not int or session <= 0:
+            raise ValueError('手指连接标识无效')
+        if (type(received) not in (int, float) or not math.isfinite(received) or
+                not 0 <= now-received < .08):
+            raise ValueError('手指输入在本机队列中已过期')
+        if self.relay_session is not None and session < self.relay_session:
+            raise ValueError('已丢弃旧网页连接的手指输入')
+        if session != self.relay_session:
+            # 只重置连接内的序号和时钟。右摇杆触发的软件停止仍然锁存，
+            # 刷新网页不能绕过停止；新连接也不能继承旧连接的松扳机许可。
+            self.relay_session = session
+            self.sequence, self.client_time, self.received = -1, None, None
+            self.offset = None
+            self.released = False
+        return received
 
     def consume(self, packet, now):
         try:
@@ -149,21 +191,24 @@ class TriggerInput:
                 raise ValueError('手柄包格式无效')
             r = packet['right']
             seq, stamp = packet['sequence'], packet['unity_time_s']
-            if packet.get('source') != 'quest-webxr' or type(seq) is not int or seq <= self.sequence:
+            if packet.get('source') != 'quest-webxr' or type(seq) is not int or seq < 0:
                 raise ValueError('手柄序号无效或重复')
             if type(stamp) not in (int, float) or not math.isfinite(stamp):
                 raise ValueError('手柄时间无效')
             if not math.isfinite(now):
                 raise ValueError('本机时间无效')
-            if self.received is not None and now - self.received >= .08:
+            received = self._received_time(packet, now)
+            if seq <= self.sequence:
+                raise ValueError('手柄序号无效或重复')
+            if self.received is not None and received - self.received >= .08:
                 self.released = False
-            offset = now - stamp
+            offset = received - stamp
             if self.offset is not None and offset - self.offset > .08:
                 raise ValueError('手柄累计延迟超过门槛')
             self.offset = offset if self.offset is None else min(offset, self.offset)
-            if self.client_time is not None and (stamp <= self.client_time or now - self.received - (stamp - self.client_time) > .08):
+            if self.client_time is not None and (stamp <= self.client_time or received - self.received - (stamp - self.client_time) > .08):
                 raise ValueError('手柄数据延迟或时间倒退')
-            self.sequence, self.client_time, self.received = seq, stamp, now
+            self.sequence, self.client_time, self.received = seq, stamp, received
             if r.get('thumbstick_click') is True:
                 self.stopped = True
             if any(r.get(key) is not True for key in ('connected', 'tracked', 'pose_valid')):
@@ -174,9 +219,11 @@ class TriggerInput:
             self.trigger = float(trigger)
             if trigger < .05:
                 self.released = True
+            self.error = ''
             return self.valid(now)
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError) as exc:
             self.released = False
+            self.error = str(exc)
             raise
 
     def valid(self, now):
@@ -184,3 +231,17 @@ class TriggerInput:
         if not fresh:
             self.released = False
         return fresh and self.released and not self.stopped
+
+    def detail(self, now):
+        """返回真正阻止抓握的条件，避免所有问题都显示成“请松扳机”。"""
+        if self.stopped:
+            return '右摇杆已停止手指输入，请点击“重置输入”后松开 Trigger'
+        if self.error:
+            return self.error
+        if self.received is None:
+            return '未收到手指输入，请在 Quest 页面进入透视'
+        if not self.valid(now):
+            if not 0 <= now-self.received < .08:
+                return '手指输入已断流或过期，恢复后请先松开 Trigger'
+            return '已收到手指输入，请先完全松开 Trigger'
+        return '右 Trigger 控制开合'

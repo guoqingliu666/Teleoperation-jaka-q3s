@@ -9,6 +9,7 @@
 #include <pluginlib/class_list_macros.hpp>
 #include <rclcpp_action/create_server.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <pal_statistics/pal_statistics_macros.hpp>
 
 namespace v3_moveit {
 class SmoothTrajectoryController : public joint_trajectory_controller::JointTrajectoryController {
@@ -17,16 +18,32 @@ class SmoothTrajectoryController : public joint_trajectory_controller::JointTraj
   using CB=controller_interface::CallbackReturn;
   using Result=controller_interface::return_type;
   using GoalHandle=rclcpp_action::ServerGoalHandle<FollowJTrajAction>;
+  ~SmoothTrajectoryController() override {
+    if(statistics_shutdown_ && statistics_context_)
+      statistics_context_->remove_pre_shutdown_callback(*statistics_shutdown_);
+  }
   CB on_init()override{
     auto result=Base::on_init();if(result!=CB::SUCCESS)return result;
     auto_declare<std::vector<double>>("smooth_stop.max_velocity",std::vector<double>(6,.17453292519943295));
     auto_declare<std::vector<double>>("smooth_stop.max_acceleration",std::vector<double>(6,.6981317007977318));
     auto_declare<std::vector<double>>("smooth_stop.max_jerk",std::vector<double>(6,2.792526803190927));
     auto_declare<double>("smooth_stop.max_duration",1.5);
+    auto_declare<int64_t>("follow_tcp_mm_s",Guard::baseline_tcp_mm_s);
     return CB::SUCCESS;
   }
   CB on_configure(const rclcpp_lifecycle::State& state)override{
     auto result=Base::on_configure(state);if(result!=CB::SUCCESS)return result;
+    // ros2_control 4.40.1 owns both registries. Join their publisher threads
+    // before rclcpp invalidates the clock/context; normal statistics and the
+    // manager's control/update loop remain unchanged.
+    if(!statistics_shutdown_){
+      statistics_context_=get_node()->get_node_base_interface()->get_context();
+      statistics_shutdown_=std::make_unique<rclcpp::PreShutdownCallbackHandle>(
+        statistics_context_->add_pre_shutdown_callback([]{
+          for(const auto* key:{"ros2_control","cm_execution_statistics"})
+            if(const auto registry=pal_statistics::getRegistry(key))registry->stopPublisherThread();
+        }));
+    }
     if(get_update_rate()!=125||params_.joints.size()!=6||params_.command_interfaces!=std::vector<std::string>{"position"}||
        !params_.interpolate_from_desired_state||!has_velocity_state_interface_||use_closed_loop_pid_adapter_||
        params_.speed_scaling.initial_scaling_factor!=1.||!params_.speed_scaling.state_interface.empty()||
@@ -37,8 +54,11 @@ class SmoothTrajectoryController : public joint_trajectory_controller::JointTraj
     if(!load_limits("smooth_stop.max_velocity",vmax_)||!load_limits("smooth_stop.max_acceleration",amax_)||
        !load_limits("smooth_stop.max_jerk",jmax_))return CB::ERROR;
     max_duration_=get_node()->get_parameter("smooth_stop.max_duration").as_double();
-    if(!JointStopProfile::limits_match_contract(vmax_,amax_,jmax_,max_duration_)){
-      RCLCPP_ERROR(get_node()->get_logger(),"Smooth stop limits must match the Guard/planning cancellation contract, duration 1.5 s");
+    Guard limits;
+    try{limits.set_follow_speed(get_node()->get_parameter("follow_tcp_mm_s").as_int());}
+    catch(const std::exception& error){RCLCPP_ERROR(get_node()->get_logger(),"%s",error.what());return CB::ERROR;}
+    if(!JointStopProfile::limits_match_contract(vmax_,amax_,jmax_,max_duration_,limits)){
+      RCLCPP_ERROR(get_node()->get_logger(),"Smooth stop limits differ from the session Guard, or duration differs from 1.5 s");
       return CB::ERROR;
     }
     fault_publisher_=get_node()->create_publisher<std_msgs::msg::String>("/v3/controller_fault",rclcpp::QoS(1).reliable().transient_local());
@@ -79,6 +99,10 @@ class SmoothTrajectoryController : public joint_trajectory_controller::JointTraj
     completion_goal_.writeFromNonRT(RealtimeGoalHandlePtr());
     const auto result=Base::on_activate(state);
     if(result!=CB::SUCCESS)return result;
+    // Newer JTC versions may replace state_current_ with the last command on
+    // activation. Admission must compare HOLD against independent feedback;
+    // read the loaned state interfaces again before any distance/speed check.
+    read_state_from_state_interfaces(state_current_);
     // Upstream 4.40.1 rejects command-as-state when velocity feedback exists
     // without a velocity command interface. It then seeds HOLD from a newer
     // encoder sample, discontinuous with JakaSystem's activation HOLD. Retain
@@ -200,6 +224,8 @@ class SmoothTrajectoryController : public joint_trajectory_controller::JointTraj
     return Result::OK;
   }
  private:
+  rclcpp::Context::SharedPtr statistics_context_;
+  std::unique_ptr<rclcpp::PreShutdownCallbackHandle> statistics_shutdown_;
   void release_completed_stop(){
     if(!completion_pending_.load())return;
     const auto completed=*completion_goal_.readFromNonRT();

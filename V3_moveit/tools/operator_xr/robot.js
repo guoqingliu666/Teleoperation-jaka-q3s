@@ -2,6 +2,22 @@ import * as THREE from 'three';
 import {OBJLoader} from './vendor/OBJLoader.js';
 import {STLLoader} from './vendor/STLLoader.js';
 
+export function disposeRobot(root) {
+  // 同一几何体可能由多个 link 共享；每个资源只释放一次，避免反复换
+  // TCP 后旧网格、文字纹理和轨迹一直占用头显的显存。
+  const geometries=new Set(),materials=new Set(),textures=new Set();
+  root.traverse(object=>{
+    if(object.geometry)geometries.add(object.geometry);
+    for(const material of (Array.isArray(object.material)?object.material:[object.material])){
+      if(!material)continue;
+      materials.add(material);if(material.map)textures.add(material.map);
+    }
+  });
+  for(const texture of textures)texture.dispose();
+  for(const material of materials)material.dispose();
+  for(const geometry of geometries)geometry.dispose();
+}
+
 export function applyOrigin(object, origin) {
   object.position.fromArray(origin.xyz);
   // URDF fixed XYZ angles: Rz(yaw) * Ry(pitch) * Rx(roll).

@@ -1,0 +1,15 @@
+{
+  "version": "2.12.4",
+  "url": "https://github.com/moveit/moveit2/tree/2.12.4/moveit_ros/moveit_servo",
+  "original_sha256": {
+    "include/v3_servo/servo.hpp": "830642a8c85bbd64a2a3d36ded890db8dc484ef0f8f71c247893640be2188929",
+    "include/v3_servo/collision_monitor.hpp": "27bfa423ef96b06bcbca4a34f691675a47800ed9ae34e0d53a500bfa8825cb6d",
+    "include/v3_servo/utils/datatypes.hpp": "8b5c1d94891def4c448ca449be49037c08c9b1f8bcca039dd9b0b32cb64f78d9",
+    "include/v3_servo/utils/common.hpp": "00edde3ae4943fec0e67ca43691f9ad47036b7828d372de43a29079630cdc371",
+    "include/v3_servo/utils/command.hpp": "cba3edf6bc1585df44ed2ccd4d9feb88c497030be036d932832bc88275797f26",
+    "src/servo.cpp": "cd96665701ab3680a9a8d57d14b20d5c0927224edc324345c001300c405e93e1",
+    "src/collision_monitor.cpp": "c849a7873c42b6a7f1dfb72b0fcee448e9c7a36888a8c6b2c0d9069249a178c7",
+    "src/utils/common.cpp": "35db0297387a7bb2bfac3077733a4d09f68ccd55b644353e8ef03b12028d7f0a",
+    "src/utils/command.cpp": "05631a5227387755eaf047aa3ffe29c9dffaebae17059be6bafdb48f84ba3460"
+  }
+}

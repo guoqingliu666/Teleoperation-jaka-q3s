@@ -1,0 +1,16 @@
+{
+  "s5_only": {
+    "experiment_table": {"status": "missing", "reason": "Only cabinet_floor_proxy is configured; no separately calibrated experiment-table model."},
+    "tool": {"status": "unverifiable", "reason": "TCP and Link_06 collision resources are present in the robot model; physical tool envelope/registration acceptance is pending."},
+    "dexterous_hand": {"status": "unverifiable", "reason": "Link_06 has fixed collision meshes and extra visual meshes, not verified articulated DH116 collision coverage for all finger states."},
+    "second_arm": {"status": "missing", "reason": "No second-arm world/attached collision object in s5_only, no verified full joint pose or static-state evidence."},
+    "registration": {"status": "unverifiable", "reason": "model_metadata collision_registration is nominal CAD registration, physical validation pending."}
+  },
+  "workcell": {
+    "experiment_table": {"status": "unverifiable", "reason": "429 imported environment/cabinet objects have no verified component-to-experiment-table attribution and calibration."},
+    "tool": {"status": "unverifiable", "reason": "Robot model provides fixed geometry; physical tool envelope/registration acceptance is pending."},
+    "dexterous_hand": {"status": "unverifiable", "reason": "Articulated hand collision coverage is not established by the static imported environment."},
+    "second_arm": {"status": "unverifiable", "reason": "Imported mesh count/base location does not establish full arm joint pose or continued stationarity."},
+    "registration": {"status": "unverifiable", "reason": "No accepted current workcell registration evidence."}
+  }
+}

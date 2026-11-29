@@ -31,3 +31,4 @@
     "validated": "Downloaded pinned official installer, extracted SDK, installed isolated Python packages and imported cv2 and pyzed.sl; no camera capture in release check."
   }
 }
+

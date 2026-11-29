@@ -9,7 +9,7 @@ bash tools/build_dh116.sh > artifacts/operator_hand_build.log 2>&1 || echo 'DH11
 if [[ ! -x .cache/operator/arm_build/v3_arm_power || tools/operator_arm_power.cpp -nt .cache/operator/arm_build/v3_arm_power || vendor/jaka/include/jakaAPI.h -nt .cache/operator/arm_build/v3_arm_power ]]; then
   bash tools/build_operator_arm.sh > artifacts/operator_arm_build.log 2>&1 || echo '机器人电源组件构建失败，详情见 artifacts/operator_arm_build.log。' >&2
 fi
-if [[ ! -x .cache/operator/scene_build/v3_operator_scene || ! -f .cache/operator/display.urdf || tools/operator_scene/main.cpp -nt .cache/operator/scene_build/v3_operator_scene || tools/operator_scene/target_markers.hpp -nt .cache/operator/scene_build/v3_operator_scene || tools/operator_scene/target_overlay.hpp -nt .cache/operator/scene_build/v3_operator_scene ]]; then
+if [[ ! -x .cache/operator/scene_build/v3_operator_scene || ! -f .cache/operator/display.urdf || tools/operator_scene/main.cpp -nt .cache/operator/scene_build/v3_operator_scene || tools/operator_scene/target_markers.hpp -nt .cache/operator/scene_build/v3_operator_scene || tools/operator_scene/target_overlay.hpp -nt .cache/operator/scene_build/v3_operator_scene || tools/operator_scene/hand_display.hpp -nt .cache/operator/scene_build/v3_operator_scene ]]; then
   if ! bash tools/build_operator_display.sh > artifacts/operator_display_setup.log 2>&1; then
     echo '3D 显示组件准备失败，详情见 artifacts/operator_display_setup.log；仍可打开界面。' >&2
   fi

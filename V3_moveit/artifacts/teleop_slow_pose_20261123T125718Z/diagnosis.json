@@ -1,0 +1,463 @@
+{
+  "hardware_session": "artifacts/operator_sessions/20261123T125718_412227Z/session.json",
+  "hardware_start_local_date_time": "2026-11-23 07:57:18 America/Bogota",
+  "hardware_mode": "hardware",
+  "hardware_tcp_limit_mm_s": 100,
+  "hardware_servo_exit_confirmed": true,
+  "field_servo_code_was_recorded": false,
+  "field_follow_samples": [
+    {
+      "joint_degrees_rounded_to_0p1": [
+        307.3,
+        95.1,
+        -121.6,
+        91.7,
+        163.7,
+        -69.1
+      ],
+      "samples": 10
+    },
+    {
+      "joint_degrees_rounded_to_0p1": [
+        307.3,
+        95.0,
+        -121.6,
+        91.7,
+        163.7,
+        -69.1
+      ],
+      "samples": 2
+    }
+  ],
+  "latest_hardware_joint_rad": [
+    5.363257165038414,
+    1.6589529073131302,
+    -2.121674598601867,
+    1.6004669240788003,
+    2.8563360406438396,
+    -1.20658101848872
+  ],
+  "field_input_counts": {
+    "RELEASED": 15,
+    "FOLLOWING": 12,
+    "TRACKING_LOST": 35
+  },
+  "configured_lower": 17.0,
+  "configured_hard": 30.0,
+  "configured_leaving_multiplier": 2.0,
+  "nearest_joint_bound_margin_degrees": {
+    "J1": 50.708000000000084,
+    "J2": 167.949,
+    "J3": 51.437000000000005,
+    "J4": 171.30000000000004,
+    "J5": 194.34400000000005,
+    "J6": 288.86800000000005
+  },
+  "wrist_axis_acute_angle_degrees": 16.343999999868252,
+  "conditions_at_rounded_pose_box_corners": {
+    "sample_count": 128,
+    "min": 30.31026684861445,
+    "max": 30.608872477703695
+  },
+  "native_moveit_library": "2.12.4",
+  "model_replay": {
+    "last_full_precision": {
+      "singular_values": [
+        2.035438840190903,
+        1.305725068373749,
+        0.8749883957005922,
+        0.3439551407801225,
+        0.2805864932290916,
+        0.0670038078079209
+      ],
+      "condition": 30.37795771287915,
+      "tcp_base_m": [
+        0.5504467746746214,
+        -0.03067072412480389,
+        0.2543012951750578
+      ],
+      "directions": {
+        "x-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "x+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "y-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "y+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "z-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "z+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "rx-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "rx+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "ry-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "ry+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "rz-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "rz+": {
+          "scale": 0.0,
+          "code": 2
+        }
+      },
+      "monitor": {
+        "self_collision": false,
+        "self_m": 0.02185425825461524,
+        "world_collision": false,
+        "world_m": 0.04999994663498097,
+        "collision_scale": 0.9999926273773386
+      },
+      "self": {
+        "collision": false,
+        "distance_m": 0.02185425825461524,
+        "pair": [
+          "base_link",
+          "Link_02"
+        ]
+      },
+      "world": {
+        "collision": false,
+        "distance_m": 0.04999994663498097,
+        "pair": [
+          "Link_01",
+          "cabinet_floor_proxy"
+        ]
+      }
+    },
+    "held_rounded_1": {
+      "singular_values": [
+        2.035489403057785,
+        1.306275692277092,
+        0.8740608942328866,
+        0.3438156528411216,
+        0.2805925486839151,
+        0.0668777740801146
+      ],
+      "condition": 30.43596218707011,
+      "tcp_base_m": [
+        0.5505230362543193,
+        -0.03057516986255158,
+        0.2539397707735006
+      ],
+      "directions": {
+        "x-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "x+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "y-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "y+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "z-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "z+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "rx-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "rx+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "ry-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "ry+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "rz-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "rz+": {
+          "scale": 0.0,
+          "code": 2
+        }
+      },
+      "monitor": {
+        "self_collision": false,
+        "self_m": 0.02185165782475142,
+        "world_collision": false,
+        "world_m": 0.04999994666099528,
+        "collision_scale": 0.999992630971323
+      },
+      "self": {
+        "collision": false,
+        "distance_m": 0.02185165782475142,
+        "pair": [
+          "base_link",
+          "Link_02"
+        ]
+      },
+      "world": {
+        "collision": false,
+        "distance_m": 0.04999994666099528,
+        "pair": [
+          "Link_01",
+          "cabinet_floor_proxy"
+        ]
+      }
+    },
+    "held_rounded_2": {
+      "singular_values": [
+        2.035492516720377,
+        1.305608140071716,
+        0.8749560593954987,
+        0.3438276744551845,
+        0.2805960432481693,
+        0.0667765615843331
+      ],
+      "condition": 30.4821402663826,
+      "tcp_base_m": [
+        0.5503803232403396,
+        -0.03038783225354542,
+        0.2545642751466511
+      ],
+      "directions": {
+        "x-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "x+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "y-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "y+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "z-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "z+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "rx-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "rx+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "ry-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "ry+": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "rz-": {
+          "scale": 0.0,
+          "code": 2
+        },
+        "rz+": {
+          "scale": 0.0,
+          "code": 2
+        }
+      },
+      "monitor": {
+        "self_collision": false,
+        "self_m": 0.02185678812698231,
+        "world_collision": false,
+        "world_m": 0.04999994666099528,
+        "collision_scale": 0.999992630971323
+      },
+      "self": {
+        "collision": false,
+        "distance_m": 0.02185678812698231,
+        "pair": [
+          "base_link",
+          "Link_02"
+        ]
+      },
+      "world": {
+        "collision": false,
+        "distance_m": 0.04999994666099528,
+        "pair": [
+          "Link_01",
+          "cabinet_floor_proxy"
+        ]
+      }
+    },
+    "old_reference": {
+      "singular_values": [
+        1.916690812688613,
+        1.406257797870386,
+        1.045785699066338,
+        0.4801319292430078,
+        0.2600280455931142,
+        0.1849059902668889
+      ],
+      "condition": 10.36575835061973,
+      "tcp_base_m": [
+        0.5468051323466493,
+        -0.04943873289078989,
+        0.3608042368908809
+      ],
+      "directions": {
+        "x-": {
+          "scale": 1.0,
+          "code": 0
+        },
+        "x+": {
+          "scale": 1.0,
+          "code": 0
+        },
+        "y-": {
+          "scale": 1.0,
+          "code": 0
+        },
+        "y+": {
+          "scale": 1.0,
+          "code": 0
+        },
+        "z-": {
+          "scale": 1.0,
+          "code": 0
+        },
+        "z+": {
+          "scale": 1.0,
+          "code": 0
+        },
+        "rx-": {
+          "scale": 1.0,
+          "code": 0
+        },
+        "rx+": {
+          "scale": 1.0,
+          "code": 0
+        },
+        "ry-": {
+          "scale": 1.0,
+          "code": 0
+        },
+        "ry+": {
+          "scale": 1.0,
+          "code": 0
+        },
+        "rz-": {
+          "scale": 1.0,
+          "code": 0
+        },
+        "rz+": {
+          "scale": 1.0,
+          "code": 0
+        }
+      },
+      "monitor": {
+        "self_collision": false,
+        "self_m": 0.02185654403032036,
+        "world_collision": false,
+        "world_m": 0.05000001444773861,
+        "collision_scale": 1
+      },
+      "self": {
+        "collision": false,
+        "distance_m": 0.02185654403032036,
+        "pair": [
+          "base_link",
+          "Link_02"
+        ]
+      },
+      "world": {
+        "collision": false,
+        "distance_m": 0.05000001444773861,
+        "pair": [
+          "Link_01",
+          "cabinet_floor_proxy"
+        ]
+      }
+    }
+  },
+  "model_scene": "s5_only",
+  "raw_native_probe": "artifacts/teleop_slow_pose_20261123T125718Z/native_probe.log",
+  "fake_replay": {
+    "result": "artifacts/strict_fake_5cm_20261123T080538_48818/result.json",
+    "physical_acceptance": false,
+    "matched_saved_joint_seed": true,
+    "requested_m": [
+      0.050000000000000044,
+      0.0,
+      0.0
+    ],
+    "measured_m": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "per_phase_servo_code_counts": {
+      "release_initial": {
+        "4": 25
+      },
+      "clutch": {
+        "4": 6
+      },
+      "ramp_5cm": {
+        "4": 125
+      },
+      "hold_5s": {
+        "4": 625
+      },
+      "release_to_idle": {
+        "4": 19
+      },
+      "terminal_hold": {
+        "4": 37
+      }
+    },
+    "guard_rejections": 0
+  },
+  "limitations": [
+    "Hardware records contain 1 Hz rounded FOLLOW snapshots plus the last high-precision readback, with no synchronized raw target or per-tick Servo status.",
+    "Collision distances are from the saved model and configured world."
+  ]
+}

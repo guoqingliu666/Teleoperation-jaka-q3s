@@ -17,12 +17,14 @@ from unittest.mock import patch
 import numpy as np
 import yaml
 import operator_session as operator
+from operator_settings import MIN_TCP_MM_S, validate_follow_speed
 from operator_xr.state import snapshot
 
 ROOT=Path(__file__).resolve().parents[1]
 
-def main(output=None):
+def main(output=None,follow_tcp_mm_s=MIN_TCP_MM_S):
     if os.environ.get('ROS_DOMAIN_ID') not in ('74','75'):raise RuntimeError('Use isolated test domain 74 or 75')
+    validate_follow_speed(follow_tcp_mm_s)
     if output is None:
         output=ROOT/'artifacts'/('operator_startup_'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S_%fZ'))
     output.mkdir(parents=True,exist_ok=True)
@@ -36,10 +38,11 @@ def main(output=None):
         started=threading.Event();done=threading.Event();samples=[];failures=[];mode_verified=False;phases=[]
         ready_at=None;first_press=None;released_at=None;initial_input=[];released_input=[]
         with patch.object(operator,'ROOT',root),patch('operator_quest.ensure_connection',return_value={'ok':True}):
-            session=operator.Session(SimpleNamespace(task='teleop',hardware=False))
+            session=operator.Session(SimpleNamespace(task='teleop',hardware=False,follow_tcp_mm_s=follow_tcp_mm_s))
             original=session.run_child
             def launch(argv,label,**kwargs):
                 assert 'mode:=fake' in argv and not any('hardware' in x for x in argv)
+                assert f'follow_tcp_mm_s:={follow_tcp_mm_s}' in argv
                 started.set();return original(argv,label,**kwargs)
             session.run_child=launch
             def input_and_observer():
@@ -112,12 +115,19 @@ def main(output=None):
         unheld_moving=min(moved_initial,moved_released)>.005
         phases.append(snapshot(root/'.cache/operator')['guidance']['phase'])
         order=[p for i,p in enumerate(phases) if p in ('ready','following','paused','ended') and p not in phases[:i]]
+        log_path = output/'follow_diagnostics.jsonl'
+        diagnostics = [json.loads(line) for line in log_path.read_text().splitlines()] if log_path.is_file() else []
+        follow_evidence = [row for row in diagnostics if row['phase']=='following' and row['target_base_link']
+                           and row['command_condition_number'] is not None and row['hard_stop_threshold'] is not None
+                           and row['command_q_rad'] and row['measured_q_rad']]
+        normal_follow = bool(follow_evidence) and not any(row['phase']=='protection_stop' for row in diagnostics)
         passed=(code==0 and mode_verified and unheld_moving and initial is not None and initial<.001
                 and motion is not None and motion>1e-4 and quiet is not None and quiet<.001
-                and not failures and order==['ready','following','paused','ended'])
+                and normal_follow and not failures and order==['ready','following','paused','ended'])
         report=dict(passed=passed,ordinary_operator_session=True,actual_fake_ros=True,usb_discovery_substituted=True,real_released_input_wait=True,
-                    production_input_ports_used=False,domain_id=os.environ['ROS_DOMAIN_ID'],udp_port=port,measured_joint_motion_rad=motion,final_second_drift_rad=quiet,
+                    production_input_ports_used=False,domain_id=os.environ['ROS_DOMAIN_ID'],udp_port=port,follow_tcp_mm_s=follow_tcp_mm_s,measured_joint_motion_rad=motion,final_second_drift_rad=quiet,
                     headset_phases=phases,mode_verified=mode_verified,joint_samples=len(samples),initial_unheld_drift_rad=initial,
+                    follow_diagnostic_samples=len(follow_evidence),normal_follow_without_protection_stop=normal_follow,
                     released_controller_moving=unheld_moving,initial_controller_travel_m=moved_initial,after_release_controller_travel_m=moved_released,
                     exit_code=code,failures=failures,robot_connections=0,physical_acceptance=False)
         (output/'startup_check.json').write_text(json.dumps(report,indent=2)+'\n');print(json.dumps(report))
@@ -126,4 +136,6 @@ def main(output=None):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path)
-    main(parser.parse_args().output)
+    parser.add_argument('--follow-tcp-mm-s',type=int,default=MIN_TCP_MM_S)
+    args=parser.parse_args()
+    main(args.output,args.follow_tcp_mm_s)

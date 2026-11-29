@@ -1,5 +1,6 @@
 #pragma once
 #include <ruckig/ruckig.hpp>
+#include "v3_moveit/curve_knots.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -13,7 +14,7 @@ struct ServoIntervalPoint {
   std::array<double,6> position,velocity,acceleration;
 };
 
-// Preserve native Ruckig p/v/a at every jerk boundary within one command tick.
+// Preserve native Ruckig p/v/a at resolved jerk boundaries within one command tick.
 // A JTC quintic between constant-jerk endpoints reproduces the original cubic;
 // endpoint-only sampling across a jerk switch does not have this property.
 // Time is relative to begin. Nanosecond quantization is required by ROS messages:
@@ -58,6 +59,13 @@ inline std::vector<ServoIntervalPoint> sample_servo_interval(
   }
   add(trajectory.get_duration());
   std::sort(times.begin(),times.end());times.erase(std::unique(times.begin(),times.end()),times.end());
+  // ROS represents positions as doubles. Near-coincident switches (24 ns in
+  // the regression) amplify their rounding error by 1/dt^2 in JTC's quintic.
+  // Coalesce only interior knots within 20 us; preserve both 8 ms endpoints
+  // exactly. The bounded interpolation approximation is tested against native
+  // Ruckig at all supported speed limits; it is not an exact cubic at a merged
+  // switch and does not change any actual fixed-grid command sample.
+  times=resolve_jtc_knots(std::move(times),tick_ns);
   if(times.size()>64)throw std::runtime_error("native Servo interval knot budget exceeded");
   std::vector<ServoIntervalPoint> result;result.reserve(times.size());
   for(const auto ns:times) {

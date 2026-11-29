@@ -16,6 +16,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 from operator_xr.model import export_model
 from operator_xr.state import snapshot
+from operator_quest_revision import service_revision
+
+# Capture once: hashing at request time could falsely certify old imported code.
+LOADED_REVISION = service_revision()
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('v3_original_quest_relay', ROOT / 'quest/server.py')
@@ -39,10 +43,31 @@ def page():
     return (HERE / 'index.html').read_text().replace('/* CANONICAL_QUEST_INPUT */', script)
 
 
+class DisplayModel:
+    """只在 URDF 改变时重读模型，并给状态与模型接口同一版本号。
+
+    TCP 切换会重写显示 URDF。只刷新 /xr/model 不够：已经打开的网页
+    不会主动再取它，所以 /xr/state 也必须告诉网页模型已经改变。
+    """
+
+    def __init__(self, root):
+        self.root = root
+        self.stamp = None
+        self.refresh()
+
+    def refresh(self):
+        stat = (self.root / '.cache/operator/display.urdf').stat()
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        if stamp != self.stamp:
+            # 导出失败时保留旧版本号，不把旧模型谎报成已更新。
+            model, assets = export_model(self.root)
+            self.model, self.assets, self.stamp = model, assets, stamp
+        return self.model
+
+
 def application(port=5006, hand_port=5008, root=ROOT):
     html = page()
-    model, assets = export_model(root)
-    model_stamp=(root/'.cache/operator/display.urdf').stat().st_mtime_ns
+    catalog = DisplayModel(root)
     app = relay.application(port, hand_port)
 
     @web.middleware
@@ -58,20 +83,20 @@ def application(port=5006, hand_port=5008, root=ROOT):
 
     async def health(request):
         return web.json_response(dict(service='v3-quest-workbench', version=1, visual_guidance=True,
+                                      revision=LOADED_REVISION,
                                       input_active=app['active'] is not None))
 
     async def description(request):
-        nonlocal model,assets,model_stamp
-        stamp=(root/'.cache/operator/display.urdf').stat().st_mtime_ns
-        if stamp!=model_stamp:
-            model,assets=export_model(root);model_stamp=stamp
-        return web.json_response(model)
+        return web.json_response(catalog.refresh())
 
     async def state(request):
-        return web.json_response(snapshot(root / '.cache/operator'))
+        model = catalog.refresh()
+        data = snapshot(root / '.cache/operator')
+        data['model_sha256'] = model['model_sha256']
+        return web.json_response(data)
 
     async def mesh(request):
-        path = assets.get(request.match_info['key'])
+        path = catalog.assets.get(request.match_info['key'])
         if path is None:
             raise web.HTTPNotFound()
         return web.FileResponse(path)

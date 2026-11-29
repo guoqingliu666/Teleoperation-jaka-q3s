@@ -1,6 +1,12 @@
-# V3.1.0 · JAKA S5 遥操作上位机
+# V3.2 · JAKA S5 / Quest 遥操作
 
-在 Ubuntu 24.04 x86_64 上，从本目录运行 `bash INSTALL_UBUNTU.sh`，随后运行 `bash START_OPERATOR.sh`。工作台使用随版提供的机械臂和灵巧手模型。下面带日期的路径和测试记录来自原工作站。[首次安装、Quest 连接与备份恢复](docs/V3.1.0.md)
+**Ubuntu 24.04 x86_64：先运行 `bash INSTALL_UBUNTU.sh`，以后运行 `bash START_TELEOP.sh` 或点击「V3.2 仿真遥操作」。**
+
+下载：[V3.2 Release](https://github.com/guoqingliu666/Teleoperation-jaka-q3s/releases/tag/V3.2) · [首次使用](QUICKSTART.md) · [发布范围](docs/V3.2.md) · [验证状态](docs/V3.2-validation.md)。默认 fake/legacy；首次 Quest USB、证书与 XR 授权需在头显确认。本版没有实机验收。
+
+以下带日期内容为开发记录。发布包可解压到任意可写目录；维护者当前开发目录仍遵守 AGENTS.md。
+
+# V3：Ubuntu 24.04 / MoveIt Servo / JAKA S5
 
 ## 当前工程位置（2026-11-14 用户更正）
 
@@ -9,6 +15,18 @@ Ubuntu 当前工程是 `/home/gq/projects_lgq/V3_moveit`。后续修改、启动
 此前 Ubuntu 改进实际落在 D 盘。此次先备份 home 原文件，再复制已完成的源码、设备配置、相机依赖和原始报告；构建和显示组件从当前目录重新生成。原文件备份及迁入清单位于 `outputs/directory_recovery/20261114T081311Z/`。历史报告保留原内容和原路径，不能把复制视为重新验收。当前恢复进度与实际验证结果见 `artifacts/directory_recovery_current.json`。
 
 这是独立的 Ubuntu 源码工程。Windows 的 `V2_servo`、现有启动器、Unity Player 和历史数据均保留。此 V3 指新的控制架构，与旧 Windows 复现包的 V3.0.0 包版本不同。
+
+## 奇异处理实验更新（2026-11-25）
+
+新增 fake 专用的 `partitioned` / `partitioned_tr`：TCP 位置优先、有效旋转平面次之、困难旋转分量最后；完整方案加入指定论文的任务重构。默认仍为 `legacy`，没有实机测试。代码、Release 构建、离线回归和原生 MoveIt/FCL/Ruckig 仿真已完成；本轮 ROS/DDS 闭环因执行环境的网络权限被阻塞，不能沿用下方历史验收结论。方法、参数、启动及回退见 [分区任务说明](docs/partitioned_singularity.md)，定量证据和未完成项见 [最新交接](outputs/handoffs/2026-11-25_partitioned_singularity.md)。
+
+## 遥操作维护入口（2026-11-24）
+
+输入、控制、显示和实机后端的职责见 [遥操作代码阅读与维护说明](docs/teleop_control_flow.md)。阶段 0～3 的使用与验收范围见 [阶段 3 说明](docs/stage3_fake_planning.md)和[本轮实施记录](outputs/handoffs/2026-11-24_stages_0_3.md)，本轮证据放在 `artifacts/stages_0_3_20261124/`。上一轮 [阶段 0～2 实施记录](outputs/handoffs/2026-11-24_stages_0_2.md) 保留为历史依据。此前 `artifacts/teleop_audit_20261124/` 是修改前的版本记录。
+
+黄色球保留操作者完整请求，青色点显示执行参考。保护只限制执行参考，不移动原始映射锚点；同一有效会话解除限制后读取最新请求，运动仍经过 Servo、Ruckig、停车包络与最终 Guard。故障、断流和新连接不会自动继承执行资格，松 Grip 再握可显式重新对齐。Trigger 仿真手继续使用当前动作时间轴和开合速度。
+
+默认自动规划和规划请求接口均关闭。阶段 3 已接入停稳、原始目标快照、OMPL、轨迹校验、独占关节执行、取消与恢复；目前仅允许显式选择的 fake 实验，速度配置限定 100 mm/s。默认场景只有 `cabinet_floor_proxy`，配置读回一致不代表实验场景完整。用户确认采用 `declared_simulation` 验证软件流程，实机场景仍不具备规划资格，hardware 模式也不能启用阶段 3。日常 fake 与 `RUN_SIM.sh` 使用严格最终 Guard；实体 Quest、真实负载、接触力与柜端延迟须另外验收。
 
 ## 当前模型、工具与负载（2026-11-16）
 
@@ -30,8 +48,13 @@ Ubuntu 当前工程是 `/home/gq/projects_lgq/V3_moveit`。后续修改、启动
 
 运行 `bash START_OPERATOR.sh`，或在 Ubuntu 应用菜单搜索 **V3 Operator**。使用 `bash START_OPERATOR.sh --monitor` 可同时启动所选的相机/反馈模块；设备连接页也能逐个启动相机。界面默认仿真；打开窗口和连接监看设备都不会启动机械臂。
 
+仿真遥操作选用 DH116 后，先松开右侧 Grip 和食指 Trigger，再握 Grip 控制机械臂、扣 Trigger 控制手指模型开合；主场景和 Quest 画面使用当前抓握方案，不需要切到抓握方案页。黄色目标球与 XYZ 轴显示手柄请求的位置和姿态，松 Grip 或追踪失效后隐藏。程序更新后请退出旧工作台，重新运行启动脚本，并刷新头显网页；工作台会在无控制会话时核对并更新旧的 Quest 网页服务。仿真手指姿态独立于实物反馈，不提供模拟触觉或物体接触动力学。此次修复的验证边界见 `outputs/handoffs/2026-11-24_sim_display_hand_fix.md`。
+
 - **遥操作**：上位机内部的 3D 画布显示 S5、快换件和 DH116；三路相机（腕部深度、左目 RGB、C922 全局 RGB）在画布内部左侧竖排，只显示三个 16:9 画面，名称、在线点及必要标注叠在图像内，没有外层大底板。点击画面可在场景内放大查看，按 Esc 或关闭按钮返回，右侧停止入口保持可见。左键旋转、中键平移、滚轮缩放，可复位视角。没有独立 RViz 显示窗口。机械臂读取当前会话反馈；无反馈时明确显示模型预览。DH116 六轴使用厂家角度反馈，联动关节按厂家 URDF 映射；无手指反馈时不能将模型姿态视为实物状态。
 - **示波器**：黑底网格，独立选择 J1–J6，切换位置/速度、5/10/30 秒窗口、暂停查看；显示采样仅可选择 1/5/10/20/30/60 Hz，不改变控制周期。实际显示率受反馈源限制；过期或无效反馈不会继续画成当前信号。
+- **跟随速度**位于遥操作下半页「触觉监控」右侧。首次使用原速，TCP 上限 100 mm/s、各关节上限 10°/s。拖动滑块可逐步提高到 S5 的工具端 3,000 mm/s、各关节 180°/s。选择自动保存，下一次启动仿真或真机遥操作时生效。实际速度取决于动作距离、姿态、负载、控制柜限制和制动空间。[S 系列硬件手册，第 44 页表 5-1](https://www.jaka.com/profile/upload/2025/12/19/20251219105742A014.pdf#page=44)
+
+  从原速到额定档，Ruckig 的关节加速度上限从 40 调至 180°/s²，加加速度上限从 160 调至 720°/s³。右端两项取自厂家关节 S 曲线滤波示例，作为 V3 软件轨迹参数。控制柜保留现场设置。[JAKA Servo 滤波说明](https://www.jaka.com/docs/legacy172/guide/1.7.2/SDK/Filter%20setting.html)
 - **设备连接**：选择 JAKA S5、Quest 3S、DH116、ZED-M、Logitech C922，保存为三套独立方案。工作正常为绿色，异常/缺流为红色，未选用或尚未启动为灰色。相机可逐个启动/停止，也可批量启停所选反馈模块；各模块有独立状态。支持本地 USB 相机或 ROS 图像来源，以及独立的厂家手指反馈 ROS 域/话题；禁止把传感器订阅配置到控制/显示专用域 89、90、91。
 - **明暗切换**：顶部苹果式小开关点击切换浅色 / 深色并保存，保留过渡动画；会话控制同步主题。
 - **灵巧手推动与触觉**　在抓握页连接后，已归零的手同步当前位置并进入手动控制。模型拖动和滑块以最高 30 Hz 发送目标，松开后提交最终位置。工具栏的「连接」「强制归零」「全部定位回零」排在一起。强制归零重找六轴零位，全部定位回零按现有零位张开手指。[操作说明与精度边界](docs/operator_hand_visuals.md)
