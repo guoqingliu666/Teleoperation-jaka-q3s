@@ -166,6 +166,21 @@ int main() {
     for(int n=0;n<20;++n)check_interval(tr,n*tick,(n+1)*tick);
     ++brake_cases;
   }
+  // Exercise the entire supported speed range at resolved and shifted knots.
+  for(int speed:{100,1500,3000}) {
+    v3_moveit::Guard limits;limits.set_follow_speed(speed);
+    auto fast=input(.1);
+    fast.max_velocity.fill(limits.max_velocity);fast.max_acceleration.fill(limits.max_acceleration);fast.max_jerk.fill(limits.max_jerk);
+    ruckig::Ruckig<6> generator(tick);Trajectory trajectory;
+    require(generator.calculate(fast,trajectory)==ruckig::Result::Working,"speed trajectory");
+    for(int k=0;k*tick<trajectory.get_duration()+tick;++k)check_interval(trajectory,k*tick,(k+1)*tick);
+  }
+  // Cancellation error grows with absolute q; cover the full +/-2pi range.
+  for(double span:{1e-14,1e-12,1e-9,.00001,.01}) {
+    auto large=input(span);for(size_t j=0;j<6;++j){large.current_position[j]=(j%2?-1.:1.)*6.28;
+      large.target_position[j]=large.current_position[j]+span*(j%2?-1.:1.);}
+    check_rest_trajectory(large);
+  }
   // Invalid API intervals must fail closed.
   Trajectory tr;ruckig::Ruckig<6> gen(tick);auto in2=input(.01);gen.calculate(in2,tr);
   for(const auto range:std::vector<std::array<double,2>>{{-.008,0},{0,.004},{0,.012},{0,std::numeric_limits<double>::quiet_NaN()}}) {
@@ -175,11 +190,10 @@ int main() {
   require(grid_p_error<1e-12,"aligned JTC position error exceeded 1e-12 rad");
   require(grid_v_error<1e-12,"aligned JTC velocity error exceeded 1e-12 rad/s");
   require(grid_a_error<1e-10,"aligned JTC acceleration error exceeded 1e-10 rad/s2");
-  // Keep the adversarial counterexample visible: 386ns subsegments at absolute
-  // q ~ 2rad suffer JTC's coefficient cancellation. This is not a continuous-
-  // curve accuracy acceptance. Production must sample the anchored 8ms grid;
-  // unexpected phase changes/bridges still require their own acceptance checks.
-  require(max_a_error>1e-3,"known off-grid JTC cancellation fixture was not exercised");
-  std::cout<<std::setprecision(17)<<"{\"passed\":true,\"fixed_grid_contract_passed\":true,\"continuous_curve_precision\":{\"passed\":false,\"known_limitation\":true},\"pure_native_no_ros_init\":true,\"intervals\":"<<interval_count<<",\"native_jtc_interpolations\":"<<interpolations<<",\"final_guard_checks\":"<<guard_checks<<",\"max_knots_per_interval\":"<<max_knots<<",\"prebrake_cases\":"<<brake_cases<<",\"max_position_error\":"<<max_p_error<<",\"max_velocity_error\":"<<max_v_error<<",\"max_acceleration_error\":"<<max_a_error<<",\"aligned_grid_samples\":"<<aligned_grid_samples<<",\"aligned_grid_position_error\":"<<grid_p_error<<",\"aligned_grid_velocity_error\":"<<grid_v_error<<",\"aligned_grid_acceleration_error\":"<<grid_a_error<<",\"continuous_curve_accuracy_claim\":false,\"off_grid_acceleration_error_threshold_1e_minus_3_exceeded\":true,\"worst_off_grid_segment_ns\":"<<worst_a_segment_ns<<"}\n";
+  // The same near-coincident phase fixture must now satisfy the original
+  // continuous acceleration threshold, not merely the fixed-grid checks.
+  require(max_v_error<1e-7,"JTC curve velocity error exceeded 1e-7 rad/s");
+  require(max_a_error<1e-3,"JTC curve acceleration error exceeded 1e-3 rad/s2");
+  std::cout<<std::setprecision(17)<<"{\"passed\":true,\"fixed_grid_contract_passed\":true,\"continuous_curve_precision\":{\"passed\":true,\"known_limitation\":false},\"pure_native_no_ros_init\":true,\"intervals\":"<<interval_count<<",\"native_jtc_interpolations\":"<<interpolations<<",\"final_guard_checks\":"<<guard_checks<<",\"max_knots_per_interval\":"<<max_knots<<",\"prebrake_cases\":"<<brake_cases<<",\"max_position_error\":"<<max_p_error<<",\"max_velocity_error\":"<<max_v_error<<",\"max_acceleration_error\":"<<max_a_error<<",\"aligned_grid_samples\":"<<aligned_grid_samples<<",\"aligned_grid_position_error\":"<<grid_p_error<<",\"aligned_grid_velocity_error\":"<<grid_v_error<<",\"aligned_grid_acceleration_error\":"<<grid_a_error<<",\"off_grid_accuracy_regression_passed\":true,\"accuracy_scope\":\"sampled native JTC interpolation, not an analytical proof for all trajectories\",\"off_grid_acceleration_error_threshold_1e_minus_3_exceeded\":false,\"worst_off_grid_segment_ns\":"<<worst_a_segment_ns<<"}\n";
  }catch(const std::exception&e){std::cerr<<std::setprecision(17)<<e.what()<<"; max errors p="<<max_p_error<<" v="<<max_v_error<<" a="<<max_a_error<<" worst segment ns="<<worst_a_segment_ns<<" interval begin="<<worst_a_begin<<"\n";return 1;}
 }

@@ -5,6 +5,7 @@ from PyQt5 import QtCore,QtWidgets as W
 from grasp_profiles import Presets,TriggerInput,AXES,FINGERS,action_words,defaults,targets,validate
 from operator_settings import ROOT,atomic
 from operator_hand import decode_sample
+from operator_sim_hand import SimulatedHand
 from operator_hand_access import native_command,connection_error
 from operator_tactile import decode_tactile,fresh_tactile,HandForces
 from operator_view import frame,label
@@ -30,6 +31,7 @@ class GraspConnection(QtCore.QObject):
     def __init__(self,parent=None):
         super().__init__(parent);self.process=None;self.state={};self.tactile={};self.detail='预览模式';self.mode='preview';self.buffer='';self.log=None;self.closed=False;self.stopping=False;self.sequence=0;self.tactile_sequence=0;self.manual_sequence=0;self.armed=False;self.ready=False;self.result={};self.last_publish=0.;self.failure=''
         self.persistent=False;self.profile=None;self.initial_source='manual';self.action_phase=0.
+        self.input_sequence=0
     def start(self,interface,mode,profile):
         if self.process is not None:raise ValueError('请先断开当前抓握会话')
         profile=copy.deepcopy(profile)
@@ -51,6 +53,7 @@ class GraspConnection(QtCore.QObject):
         self.log=(folder/'capture.jsonl').open('w');atomic(folder/'profile.json',dict(mode=mode,interface=interface,profile=profile))
         self.ready=False;self.armed=False;self.manual_sequence=0;self.result={};self.mode=mode;self.state={};self.tactile={};self.sequence=0;self.tactile_sequence=0;self.buffer='';self.closed=False;self.stopping=False;self.last_publish=0.;self.failure='';self.detail='正在连接并检查设备反馈'
         self.persistent=mode=='workspace';self.profile=profile
+        self.input_sequence=0
         self.process=QtCore.QProcess(self);self.process.setWorkingDirectory(str(ROOT));self.process.setProcessChannelMode(QtCore.QProcess.MergedChannels)
         self.process.readyReadStandardOutput.connect(self.consume);self.process.finished.connect(self.finished)
         self.process.errorOccurred.connect(lambda e:self.finished(-1) if e==QtCore.QProcess.FailedToStart else None)
@@ -114,7 +117,10 @@ class GraspConnection(QtCore.QObject):
             if self.process.bytesToWrite()>1024:
                 if not self.persistent:self.stop()
                 return
-            self.process.write(f'T {sequence} {stamp:.9f} {trigger:.6f} {int(valid)}\n'.encode())
+            # 网页刷新可重置输入包序号；原生进程的指令序号独立递增。
+            # 原网页序号已经由 TriggerInput 验证，不能拿它跨连接编号。
+            self.input_sequence+=1
+            self.process.write(f'T {self.input_sequence} {stamp:.9f} {trigger:.6f} {int(valid)}\n'.encode())
     def select_source(self,source,profile=None):
         if not (self.persistent and self.ready and self.process is not None and not self.stopping):return False
         if source not in ('manual','trigger','disabled','home','open'):raise ValueError('无效控制来源')
@@ -164,6 +170,57 @@ class GraspModule:
         self.grasp.home_completed.connect(self.reconnect_after_home)
         self.grasp.activity.connect(self.grasp_transition_event)
         self.hand_teleop=False;self.using_hardware_teleop=False;self.preview_phase=0.;self.preview_phase_at=0.
+        self.simulated_hand=SimulatedHand();self.simulated_hand_state={}
+        self.hand_diagnostic_session=None;self.hand_diagnostic_path=None
+        self.hand_diagnostic_key=None;self.hand_diagnostic_at=0.
+    def fake_hand_session(self):
+        return self.job is not None and self.mode.currentIndex()==0
+    def reset_simulated_hand(self):
+        if self.simulated_hand_state:
+            self.record_simulated_hand(time.monotonic(),dict(active=False,detail='仿真手指会话已结束'),None,force=True)
+        self.simulated_hand=SimulatedHand();self.simulated_hand_state={}
+        if not self.preview:atomic(ROOT/'.cache/operator/sim_hand_state.json',{})
+    def record_simulated_hand(self,now,state,profile,force=False):
+        """每秒最多四条，并立即记录状态变化；停止后仍保留排障证据。"""
+        if self.preview:return
+        session=getattr(self,'job_started_at',None)
+        if session is None:return
+        if session!=self.hand_diagnostic_session:
+            self.hand_diagnostic_session=session
+            self.hand_diagnostic_path=ROOT/'artifacts/hand_input_sessions'/(datetime.now().strftime('%Y%m%dT%H%M%S_%f')+'.jsonl')
+            self.hand_diagnostic_key=None;self.hand_diagnostic_at=0.
+        key=(state.get('active'),state.get('detail'),self.device_boxes['hand'].isChecked())
+        if not force and key==self.hand_diagnostic_key and now-self.hand_diagnostic_at<.25:return
+        record=dict(state,updated=now,session_started=session,mode='fake',
+                    selected=self.device_boxes['hand'].isChecked(),
+                    input_sequence=self.trigger_policy.sequence,input_session=self.trigger_policy.relay_session,
+                    input_received=self.trigger_policy.received,trigger=self.trigger_policy.trigger)
+        if profile is not None:
+            record['profile']=profile['name']
+            record['close_percent']=profile.get('close_percent',profile['velocity']/200)
+            record['open_percent']=profile.get('open_percent',profile['velocity']/200)
+        try:
+            self.hand_diagnostic_path.parent.mkdir(parents=True,exist_ok=True)
+            with self.hand_diagnostic_path.open('a') as stream:
+                stream.write(json.dumps(record,ensure_ascii=False)+'\n')
+        except OSError as exc:
+            self.grasp_error='手指诊断记录写入失败：'+str(exc)
+        self.hand_diagnostic_key=key;self.hand_diagnostic_at=now
+    def tick_simulated_hand(self,now,profile):
+        enabled=self.fake_hand_session() and not self.stop_requested and self.device_boxes['hand'].isChecked()
+        if not enabled:
+            if self.simulated_hand_state:self.reset_simulated_hand()
+            if self.fake_hand_session():
+                self.record_simulated_hand(now,dict(active=False,detail='已停止' if self.stop_requested else '设备页未选用 DH116'),profile)
+            return
+        state=self.simulated_hand.update(self.trigger_policy,profile,now,self.job_started_at)
+        self.simulated_hand_state=state
+        if not self.preview:atomic(ROOT/'.cache/operator/sim_hand_state.json',state)
+        self.record_simulated_hand(now,state,profile)
+        if state['active']:
+            self.hand_model.set_values(state['values'])
+            self.action_editor.timeline.progress=state['phase'];self.action_editor.timeline.update()
+            for row,value in zip(self.grasp_endpoints,state['values']):row[2].setText(str(value))
     def grasp_transition_event(self,event):
         if event.get('event')=='workspace':
             self.pending_manual_target=None;self.last_manual_target=None;self.manual_synced=False
@@ -231,7 +288,7 @@ class GraspModule:
             try:
                 while True:self.grasp_socket.recvfrom(8192)
             except BlockingIOError:pass
-        self.trigger_policy=TriggerInput();self.grasp_error='请先完全松开 Trigger'
+        self.trigger_policy.reset();self.grasp_error='请先完全松开 Trigger'
     def sync_joint_ranges(self):
         if self.grasp_loading or not hasattr(self,'manual_targets'):return
         for axis,((lo,hi,_),(spin,slider)) in enumerate(zip(self.grasp_endpoints,self.manual_targets)):
@@ -242,7 +299,7 @@ class GraspModule:
         self.action_editor.select(self.action_editor.timeline.index)
     def preview_action(self,phase):
         values=targets(self.draft_grasp(),phase)
-        if self.grasp_mode.currentIndex()==0:self.hand_model.set_values(values)
+        if self.grasp_mode.currentIndex()==0 and not self.fake_hand_session():self.hand_model.set_values(values)
         for (lo,hi,view),v in zip(self.grasp_endpoints,values):view.setText(str(v))
     def manual_available(self):
         if self.grasp.mode!='manual' or self.grasp.stopping:return False
@@ -259,7 +316,7 @@ class GraspModule:
     def update_hand_preview(self,*unused):
         if self.grasp_loading or not hasattr(self,'hand_model') or len(self.manual_targets)!=6:return
         self.hand_model.low=[r[0].minimum() for r in self.manual_targets];self.hand_model.high=[r[0].maximum() for r in self.manual_targets]
-        if self.grasp_mode.currentIndex()==0 and self.hand_control_tabs.currentWidget()!=self.action_editor:
+        if self.grasp_mode.currentIndex()==0 and not self.fake_hand_session() and self.hand_control_tabs.currentWidget()!=self.action_editor:
             self.hand_model.set_values([r[0].value() for r in self.manual_targets])
     def preview_model_joint(self,axis,value):
         allowed=self.grasp_mode.currentIndex()==0 or (not self.preview and self.manual_available())
@@ -423,32 +480,76 @@ class GraspModule:
             elif monitor and state:self.grasp_status.setText('可点击“使能关节”后拖动滑块' if state['homed'] else '模型暂保留预览姿态。请点击“强制归零”，完成后可使能关节。')
             elif hardware and not busy and state:self.grasp_status.setText('设备页已连接。点击“连接”可读取关节和触觉。' if state['homed'] else '设备页已连接，关节尚未全部归零。可点击“强制归零”。')
             elif self.grasp.detail!='预览模式':self.grasp_status.setText(self.grasp.detail)
-    def tick_grasp(self):
-        now=time.monotonic()
-        self.grasp.manual_send()
-        if self.pending_manual_target is not None and now-self.last_manual_target_at>=1/30:
-            axis,target,speed,current=self.pending_manual_target;self.pending_manual_target=None
-            if self.grasp.manual_send(axis+1,target,speed,current):self.last_manual_target=(axis,target);self.last_manual_target_at=now
-            else:self.grasp_notice('目标未发送：请确认 DH116 已连接且关节使能。')
+    def poll_grasp_input(self, fake):
+        """读取独立的 5008 手指通道；fake 模式只更新输入状态。"""
         if self.grasp_socket is None:
-            try:self.grasp_socket=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);self.grasp_socket.bind(('127.0.0.1',5008));self.grasp_socket.setblocking(False)
-            except OSError as e:
+            try:
+                self.grasp_socket=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+                self.grasp_socket.bind(('127.0.0.1',5008))
+                self.grasp_socket.setblocking(False)
+            except OSError as exc:
                 if self.grasp_socket:self.grasp_socket.close()
-                self.grasp_socket=None;self.grasp_input_label.setText('抓握输入不可用：'+str(e))
+                self.grasp_socket=None
+                self.grasp_error='抓握输入不可用：'+str(exc)
+                self.trigger_policy.released=False
+                self.trigger_policy.error=self.grasp_error
+                return
         try:
-            for _ in range(64 if self.grasp_socket else 0):
-                raw,_=self.grasp_socket.recvfrom(8192);stamp=time.monotonic()
+            for _ in range(64):
+                raw,_=self.grasp_socket.recvfrom(8192)
                 try:
-                    packet=json.loads(raw);valid=self.trigger_policy.consume(packet,stamp);self.grasp_error='';self.grasp.send_input(packet['sequence'],stamp,self.trigger_policy.trigger,valid)
-                except (ValueError,KeyError,TypeError,AttributeError) as e:
-                    self.grasp_error=str(e)
-                    if self.grasp.mode in ('control','manual') and self.grasp.persistent:self.grasp.process.write(b'X\n')
-                    elif self.grasp.mode=='control':self.grasp.stop()
-        except BlockingIOError:pass
-        now=time.monotonic();valid=self.trigger_policy.valid(now);t=self.trigger_policy.trigger if valid else 0
-        self.grasp_progress.setValue(round(t*100));self.grasp_input_label.setText('右 Trigger 已接通'+(' · 实物控制' if self.grasp.process and self.grasp.mode=='control' else ' · 预览目标') if valid else self.grasp_error or '等待新鲜输入和松开 Trigger；右摇杆停止后需重置')
-        p=self.grasp.profile if self.grasp.persistent else self.draft_grasp()
-        if valid and not self.action_editor.timer.isActive():
+                    packet=json.loads(raw)
+                    valid=self.trigger_policy.consume(packet,time.monotonic())
+                    self.grasp_error=''
+                    if not fake:
+                        # 使用转发服务实际收到包的时间，原生进程也能拒绝
+                        # GUI 排队或进程管道拖延的输入，不能重新盖上“现在”。
+                        self.grasp.send_input(packet['sequence'],self.trigger_policy.received,
+                                              self.trigger_policy.trigger,valid)
+                except (ValueError,KeyError,TypeError,AttributeError) as exc:
+                    self.grasp_error=str(exc)
+                    self.trigger_policy.released=False
+                    self.trigger_policy.error=self.grasp_error
+                    if not fake:
+                        if self.grasp.mode in ('control','manual') and self.grasp.persistent:
+                            self.grasp.process.write(b'X\n')
+                        elif self.grasp.mode=='control':
+                            self.grasp.stop()
+        except BlockingIOError:
+            pass
+        except OSError as exc:
+            self.grasp_socket.close();self.grasp_socket=None
+            self.grasp_error='抓握输入读取失败：'+str(exc)
+            self.trigger_policy.released=False
+            self.trigger_policy.error=self.grasp_error
+
+    def tick_grasp(self):
+        # 顺序固定：处理手动目标 → 验证输入 → 更新仿真/预览 → 显示真实反馈。
+        # 仿真分支不会给原生 SDK 进程发送 Trigger 或手动目标。
+        now=time.monotonic()
+        fake=self.fake_hand_session()
+        if not fake:
+            self.grasp.manual_send()
+            if self.pending_manual_target is not None and now-self.last_manual_target_at>=1/30:
+                axis,target,speed,current=self.pending_manual_target
+                self.pending_manual_target=None
+                if self.grasp.manual_send(axis+1,target,speed,current):
+                    self.last_manual_target=(axis,target);self.last_manual_target_at=now
+                else:
+                    self.grasp_notice('目标未发送：请确认 DH116 已连接且关节使能。')
+        self.poll_grasp_input(fake)
+        now=time.monotonic()
+        valid=self.trigger_policy.valid(now)
+        t=self.trigger_policy.trigger if valid else 0
+        self.grasp_progress.setValue(round(t*100))
+        if valid:
+            destination='仿真手指' if fake else ('实物控制' if self.grasp.process and self.grasp.mode=='control' else '预览目标')
+            self.grasp_input_label.setText('右 Trigger 已接通 · '+destination)
+        else:
+            self.grasp_input_label.setText(self.grasp_error or self.trigger_policy.detail(now))
+        p=self.grasp.profile if self.grasp.persistent and not fake else self.draft_grasp()
+        self.tick_simulated_hand(now,p)
+        if valid and not self.action_editor.timer.isActive() and not fake:
             values=targets(p,t)
             if self.grasp.mode=='control':
                 self.action_editor.timeline.progress=self.grasp.action_phase;self.action_editor.timeline.update()
@@ -477,7 +578,7 @@ class GraspModule:
         state=state if state and state.get('feedback_verified') and 0<=now-state.get('updated',0)<.08 else {}
         from operator_hand_workspace import refresh_monitor
         refresh_monitor(self,state)
-        if self.grasp_mode.currentIndex()==1 and state and state['homed']:self.hand_model.set_values(state['sdk_positions'])
+        if not fake and self.grasp_mode.currentIndex()==1 and state and state['homed']:self.hand_model.set_values(state['sdk_positions'])
         tactile=fresh_tactile(tactile,now);self.grasp_tactile.set_state(tactile)
         for i,(name,w) in enumerate(zip(FINGERS,self.finger_force_labels)):
             force=f"{sum(tactile['fingers'][i]['normal_n']):.2f}" if tactile else '—'

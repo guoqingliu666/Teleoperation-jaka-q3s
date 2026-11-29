@@ -1,7 +1,7 @@
 """End-to-end local input/editor checks; no SDK or hardware process is started."""
 import copy,json,os,socket,tempfile,time,unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 os.environ['QT_QPA_PLATFORM']='offscreen'
 from PyQt5 import QtWidgets as W
 from grasp_profiles import Presets
@@ -62,5 +62,43 @@ class Integration(unittest.TestCase):
         self.assertTrue(hardware_grasp_readiness(root)[0])
     def test_preview_never_starts_hardware(self):
         with patch.object(self.panel.grasp,'start') as start:self.panel.start_grasp('control');start.assert_not_called()
+    def test_native_sequence_stays_monotonic_across_webpage_sequence_reset(self):
+        grasp=self.panel.grasp
+        process=Mock();process.bytesToWrite.return_value=0
+        grasp.process=process;grasp.mode='control';grasp.ready=True
+        try:
+            grasp.send_input(100,10.,0.,True)
+            grasp.send_input(0,11.,1.,False)
+            commands=[call.args[0].decode().split() for call in process.write.call_args_list]
+            self.assertEqual([line[1] for line in commands],['1','2'])
+            self.assertEqual(commands[-1][-1],'0')
+            self.assertEqual(float(commands[-1][2]),11.)
+        finally:
+            grasp.process=None
+    def test_udp_refresh_and_queue_age_reach_the_actual_simulation_callback(self):
+        p=self.panel
+        p.grasp_socket=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+        p.grasp_socket.bind(('127.0.0.1',0));p.grasp_socket.setblocking(False)
+        address=p.grasp_socket.getsockname()
+        p.job=object();p.job_started_at=time.monotonic();p.device_boxes['hand'].setChecked(True)
+        try:
+            with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as tx:
+                def feed(seq,web_time,trigger,connection,age=0):
+                    data=packet(seq,web_time,trigger)
+                    data['_hand_relay']=dict(session=connection,received_monotonic=time.monotonic()-age)
+                    tx.sendto(json.dumps(data).encode(),address)
+                    time.sleep(.002);p.tick_grasp()
+                    return p.simulated_hand_state
+                self.assertTrue(feed(100,8.,0,1000)['active'])
+                self.assertTrue(feed(101,8.01,1,1000)['active'])
+                self.assertFalse(feed(0,.1,1,2000)['active'])
+                self.assertTrue(feed(1,.11,0,2000)['active'])
+                self.assertTrue(feed(2,.12,1,2000)['active'])
+                old=feed(102,8.02,0,1000)
+                self.assertFalse(old['active']);self.assertIn('旧网页',old['detail'])
+                queued=feed(3,.13,0,2000,age=.09)
+                self.assertFalse(queued['active']);self.assertIn('队列中已过期',queued['detail'])
+        finally:
+            p.job=None
 
 if __name__=='__main__':unittest.main()

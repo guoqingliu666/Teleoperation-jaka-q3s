@@ -11,7 +11,8 @@ from operator_media import current_state
 from operator_hand import HandConnection
 from operator_grasp import GraspModule
 from operator_tactile import HandForces,TactileMonitor
-from operator_target import current_target
+from operator_target import current_target, current_execution_target, target_separation
+from v3_moveit.follow_speed import MIN_TCP_MM_S, MAX_TCP_MM_S, joint_speed_limits
 
 class StudioView(GraspModule,WorkbenchView):
     def build_ui(self):
@@ -57,13 +58,13 @@ class StudioView(GraspModule,WorkbenchView):
         self.target_position=label('手柄目标 · 基坐标 / mm     X —    Y —    Z —');box.addWidget(self.target_position)
         self.target_rotation=label('目标姿态 / °     Rx —    Ry —    Rz —');box.addWidget(self.target_rotation)
         self.target_hint=label('目标轴：红 X · 绿 Y · 蓝 Z　轨迹 5 s：新青 → 蓝 → 旧紫渐隐','muted');box.addWidget(self.target_hint)
-        self.target_position.setToolTip('来自 /v3/hand_target：映射后的手柄要求 TCP 到达的目标，坐标系 base_link，位置单位 mm。')
+        self.target_position.setToolTip('手柄请求的目标位置；机械臂受限或停机时仍随手柄移动。松开再握住 Grip 后以当前 TCP 重新对齐。位置单位 mm，坐标系 base_link。')
         self.target_rotation.setToolTip('姿态轴随目标旋转。Rx / Ry / Rz 为固定轴 XYZ 欧拉角，R = Rz × Ry × Rx；数值在 ±180° 附近可能跳变。')
         for item in (self.target_position,self.target_rotation):item.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
         layout.addWidget(stage,5)
         card,box=frame();self.teleop_monitor_card=card;card.setObjectName('teleopMonitor');card.setMinimumHeight(290);card.setMaximumHeight(310);box.setContentsMargins(14,10,14,12);box.setSpacing(6);row=W.QHBoxLayout()
         self.monitor_select=W.QButtonGroup(self);self.monitor_buttons=[]
-        for index,title in enumerate(('信号示波器','触觉监控')):
+        for index,title in enumerate(('信号示波器','触觉监控','跟随速度')):
             button=W.QPushButton(title);button.setObjectName('nav');button.setCheckable(True);self.monitor_select.addButton(button,index);row.addWidget(button);self.monitor_buttons.append(button)
         self.monitor_buttons[0].setChecked(True);row.addStretch()
         self.scope_controls=W.QWidget();controls=W.QHBoxLayout(self.scope_controls);controls.setContentsMargins(0,0,0,0);row.addWidget(self.scope_controls);box.addLayout(row);header=row;row=controls
@@ -84,11 +85,62 @@ class StudioView(GraspModule,WorkbenchView):
         self.tactile_start=W.QPushButton('开始监控');self.tactile_start.clicked.connect(lambda:self.request_grasp_mode('monitor'));controls.addWidget(self.tactile_start)
         self.tactile_stop=W.QPushButton('停止');self.tactile_stop.clicked.connect(self.stop_grasp);controls.addWidget(self.tactile_stop)
         reset=W.QPushButton('重置视图');reset.clicked.connect(self.grasp_tactile.reset_view);controls.addWidget(reset)
+        self.monitor_stack.addWidget(self.follow_speed_page())
         self.monitor_select.idClicked.connect(self.select_monitor);self.select_monitor(0)
         self.latest_event=label('请在“设备连接”选择设备与方案。','muted');layout.addWidget(self.latest_event);self.joint_label=W.QLabel();self.joint_label.hide();return page
     def select_monitor(self,index):
         self.monitor_stack.setCurrentIndex(index);self.scope_controls.setVisible(index==0);self.tactile_controls.setVisible(index==1)
-        self.teleop_monitor_card.setMinimumHeight(350 if index else 290);self.teleop_monitor_card.setMaximumHeight(380 if index else 310);self.scene.setMinimumHeight(270 if index else 420)
+        tactile=index==1
+        self.teleop_monitor_card.setMinimumHeight(350 if tactile else 290);self.teleop_monitor_card.setMaximumHeight(380 if tactile else 310);self.scene.setMinimumHeight(270 if tactile else 420)
+    def follow_speed_page(self):
+        page=W.QWidget()
+        box=W.QVBoxLayout(page)
+        box.setContentsMargins(16,8,16,8)
+        box.addStretch()
+        header=W.QHBoxLayout()
+        header.addWidget(label('TCP 跟随速度上限','section'))
+        header.addStretch()
+        self.follow_speed_value=label('','value')
+        header.addWidget(self.follow_speed_value)
+        box.addLayout(header)
+        self.follow_speed=W.QSlider(QtCore.Qt.Horizontal)
+        self.follow_speed.setAccessibleName('TCP 跟随速度上限（毫米每秒）')
+        self.follow_speed.setRange(MIN_TCP_MM_S,MAX_TCP_MM_S)
+        self.follow_speed.setSingleStep(10)
+        self.follow_speed.setPageStep(100)
+        self.follow_speed.setTracking(False)
+        self.follow_speed.setValue(self.prefs.data['follow_tcp_mm_s'])
+        box.addWidget(self.follow_speed)
+        ends=W.QHBoxLayout()
+        ends.addWidget(label(f'原速  {MIN_TCP_MM_S:,} mm/s','muted'))
+        ends.addStretch()
+        ends.addWidget(label(f'S5 额定上限  {MAX_TCP_MM_S:,} mm/s','muted'))
+        box.addLayout(ends)
+        self.follow_speed_detail=label('','muted')
+        box.addWidget(self.follow_speed_detail)
+        self.follow_speed_note=label('','muted')
+        box.addWidget(self.follow_speed_note)
+        box.addStretch()
+        self.show_follow_speed(self.follow_speed.value())
+        self.follow_speed.sliderMoved.connect(self.show_follow_speed)
+        self.follow_speed.valueChanged.connect(self.save_follow_speed)
+        return page
+    def show_follow_speed(self,value):
+        self.follow_speed_value.setText(f'{value:,} mm/s')
+        joint_rate=math.degrees(joint_speed_limits(value)[0])
+        self.follow_speed_detail.setText(f'各关节速度上限  {joint_rate:.1f} °/s　·　实际速度受姿态、负载和控制柜限速影响。')
+    def save_follow_speed(self,value):
+        previous=self.prefs.data['follow_tcp_mm_s']
+        self.prefs.data['follow_tcp_mm_s']=value
+        try:
+            # Only the persistent preference is used for motion. The display
+            # cache has a separate lifecycle and is not a control input.
+            if not self.preview:atomic(self.prefs.path,self.prefs.data)
+        except OSError as error:
+            self.prefs.data['follow_tcp_mm_s']=previous
+            with QtCore.QSignalBlocker(self.follow_speed):self.follow_speed.setValue(previous)
+            self.message(f'跟随速度保存失败（{error}）')
+        self.show_follow_speed(self.prefs.data['follow_tcp_mm_s'])
     def device_page(self):
         page,layout=self.page_base('设备连接','选择参与本次操作的设备，保存为自己的设备方案。')
         row=W.QHBoxLayout();self.profile_combo=W.QComboBox();self.profile_combo.addItems([p['name'] for p in self.prefs.data['profiles']]);self.profile_combo.setCurrentIndex(self.prefs.data['active']);row.addWidget(self.profile_combo,1)
@@ -160,11 +212,14 @@ class StudioView(GraspModule,WorkbenchView):
             sheet+=f'''QWidget#{workspace} QTabWidget::pane{{border:0;background:{card};}} QWidget#{workspace} QTabBar::tab{{background:{blend('292b30','eeeef2')};color:{muted};padding:8px 14px;border:0;margin:2px;border-radius:8px;}} QWidget#{workspace} QTabBar::tab:selected{{background:{blend('3b3e45','ffffff')};color:{fg};font-weight:600;}} QWidget#{workspace} QTabBar::tab:hover{{color:#0a84ff;}} QWidget#{workspace} QTableWidget{{background:{card};alternate-background-color:{card};color:{fg};border:0;selection-background-color:{blend('233a54','eaf3ff')};selection-color:{fg};}} QWidget#{workspace} QTableWidget::item{{padding:4px;border-bottom:1px solid {border};}} QWidget#{workspace} QHeaderView::section{{background:{blend('25272c','f5f5f7')};color:{muted};border:0;border-bottom:1px solid {border};padding:8px 3px;font-size:11px;font-weight:500;}} QWidget#{workspace} QSpinBox,QWidget#{workspace} QDoubleSpinBox{{border-radius:7px;padding:4px 6px;}} QWidget#{workspace} QProgressBar{{border:0;background:{blend('2b2e35','edf0f5')};border-radius:6px;text-align:center;min-height:22px;}} QWidget#{workspace} QProgressBar::chunk{{background:{blend('285992','a3caff')};border-radius:6px;}} QWidget#{workspace} QSplitter::handle{{background:transparent;}}'''
         sheet+=f'''QFrame#teleopMonitor{{background:{card};border:1px solid {border};border-radius:16px;}} QFrame#teleopMonitor QWidget{{background:{card};}} QWidget#handCanvas,QWidget#handTabPage,QWidget#handAxis{{background:{card};}} QWidget#handAxis QLabel{{background:transparent;}}'''
         sheet+=f'''QPushButton[armState="on"],QPushButton[armState="on"]:disabled{{background:{blend('17382c','edf8f0')};color:{blend('77dda0','197842')};border:1px solid {blend('2e6047','b9dfc7')};}} QPushButton[armState="occupied"],QPushButton[armState="error"]{{background:{blend('422b2d','fff0f0')};color:{blend('ff8e89','c53030')};border:1px solid {blend('79403f','f1b8b5')};}} QPushButton[armState="working"]{{color:#0a84ff;border-color:#0a84ff;}}'''
+        sheet += f'''QLabel#chip[protectionLevel="halt"]{{background:{blend('422b2d','fff0f0')};color:{blend('ffaca7','a32424')};border-color:{blend('79403f','dfabab')};}}
+                    QLabel#chip[protectionLevel="warning"]{{background:{blend('3d3223','fff3de')};color:{blend('ffcf86','855914')};border-color:{blend('72603e','e0c797')};}}'''
         self.setStyleSheet(sheet)
         # QScrollArea can retain its child page's initial polished palette.
         # Theme the content root explicitly so the first frame matches the shell.
         for i in range(self.pages.count()):self.pages.widget(i).widget().setStyleSheet(sheet)
         self.session_controls.setStyleSheet(sheet)
+        if hasattr(self,'voice'):self.voice.set_theme(bg,card,fg,muted,border)
         self.about_colors=(bg,card,fg,blend('9b9ea7','81818a'),border)
         if hasattr(self,'tooling_popover'):self.tooling_popover.set_theme(card,fg,muted,border)
         if getattr(self,'about_dialog',None) is not None:self.about_dialog.set_theme(*self.about_colors)
@@ -291,10 +346,13 @@ class StudioView(GraspModule,WorkbenchView):
         if hasattr(self,'start'):self.refresh()
     def reset_scene(self):self.scene_reset=time.monotonic();self.write_scene(False)
     def write_scene(self,fresh,values=None):
-        if not self.preview:atomic(ROOT/'.cache/operator/scene_state.json',dict(fresh=fresh,updated=time.monotonic(),joint_radians=values or [],reset_view=self.scene_reset,target_session_started=getattr(self,'job_started_at',0)))
+        if not self.preview:atomic(ROOT/'.cache/operator/scene_state.json',dict(fresh=fresh,updated=time.monotonic(),joint_radians=values or [],reset_view=self.scene_reset,target_session_started=getattr(self,'job_started_at',0),mode=('hardware' if self.mode.currentIndex() else 'fake') if self.job is not None else 'preview'))
     def refresh_view(self,busy,hardware):
         super().refresh_view(busy,hardware)
         if not hasattr(self,'monitor_start'):return
+        speed=self.session_follow_speed if self.job is not None else None
+        self.follow_speed_note.setText('选择自动保存，在下次启动遥操作时应用。' if speed is None else
+                                      f'本次遥操作设为 {speed:,} mm/s。修改后的速度将在下次启动时应用。')
         hand_busy=self.hand.process is not None or self.grasp.process is not None
         self.hand_connect.setEnabled(not busy and not hand_busy and self.device_boxes['hand'].isChecked() and self.hand_interface.count()>0)
         self.hand_disconnect.setEnabled(hand_busy)
@@ -331,10 +389,16 @@ class StudioView(GraspModule,WorkbenchView):
         self.feedback_label.setText(f'反馈在线 · 显示上限 {self.prefs.data["scope_hz"]} Hz' if values else '当前反馈源未提供关节速度')
         self.scene_status.setText(('实机' if self.mode.currentIndex() else '仿真')+'实时反馈');self.write_scene(True,q)
         self.quest_feedback_at=d.get('input_received_monotonic',0)
-        self.quest_feedback_ok=d.get('input_reason') in ('RELEASED','FOLLOWING','HELD','SOFTWARE_STOP') and d.get('input_age_s',999)<.08
+        input_age=d.get('input_age_s')
+        self.quest_feedback_ok=(d.get('input_reason') in ('RELEASED','FOLLOWING','FOLLOWING_LIMITED','WAIT_ROBOT_READY','HELD','SOFTWARE_STOP')
+            and type(input_age) in (int,float) and 0<=input_age<.08)
     def show_target(self,data,now):
-        try:target=current_target(data,now,getattr(self,'job_started_at',0))
-        except (TypeError,ValueError):target=None
+        self.target_hint.setText('黄色球：手柄请求 · 青色点：执行目标　目标轴：红 X · 绿 Y · 蓝 Z')
+        try:
+            floor=getattr(self,'job_started_at',0)
+            target=current_target(data,now,floor)
+            execution=current_execution_target(data,now,floor)
+        except (TypeError,ValueError):target=execution=None
         if target is None:
             self.target_position.setText('手柄目标 · 基坐标 / mm     X —    Y —    Z —')
             self.target_rotation.setText('目标姿态 / °     Rx —    Ry —    Rz —  · 等待有效目标')
@@ -345,6 +409,11 @@ class StudioView(GraspModule,WorkbenchView):
             angles=Rotation.from_quat(target['quaternion_xyzw']).as_euler('xyz',degrees=True)
         self.target_position.setText('手柄目标 · 基坐标 / mm     '+ '    '.join(f'{name} {v:+.1f}' for name,v in zip(('X','Y','Z'),p)))
         self.target_rotation.setText('目标姿态 / °     '+ '    '.join(f'{name} {v:+.1f}' for name,v in zip(('Rx','Ry','Rz'),angles)))
+        difference=target_separation(target,execution)
+        if difference and difference['separated']:
+            self.target_hint.setText(f"请求与执行目标相差 {difference['distance_mm']:.1f} mm / {difference['angle_deg']:.1f}°；请求已保留，限制解除后按当前请求跟随。")
+        elif execution is None:
+            self.target_hint.setText('黄色球是手柄请求；当前没有新鲜执行目标，请查看控制器状态。')
     def studio_tick(self):
         self.scene.poll();now=time.monotonic()
         if now-self.target_read_at>=1/30:
@@ -379,6 +448,10 @@ class StudioView(GraspModule,WorkbenchView):
                 tile.subtitle=f"{width} × {height}"+(f" · {fps:.0f} fps" if isinstance(fps,(int,float)) and fps>0 else (f" · {preset['fps']} fps" if self.prefs.profile.get('camera_source')=='local' else ''))
             tile.update_frame(ROOT/'.cache/operator/media'/(name+'.jpg'),ok,d.get('detail','等待连接'))
         hand=self.media_states.get('hand',{});hand_fresh=hand.get('ok') and now-hand.get('updated',0)<1.5;self.hand_feedback_label.setText('DH116：'+(hand.get('detail','') if hand_fresh else '无当前手指反馈 · '+hand.get('detail','预览姿态')))
+        if self.fake_hand_session():
+            live=self.simulated_hand_state.get('active') and self.trigger_policy.valid(now)
+            detail='右 Trigger 控制开合 · '+self.draft_grasp()['name'] if live else (self.grasp_error or self.simulated_hand_state.get('detail') or self.trigger_policy.detail(now))
+            self.hand_feedback_label.setText('DH116 仿真：'+detail if self.device_boxes['hand'].isChecked() else 'DH116 仿真：设备页未选用灵巧手')
         for name,card in self.device_frames.items():
             enabled=self.device_boxes[name].isChecked();health='idle';text='未选用' if not enabled else '尚未启动'
             if enabled:

@@ -1,3 +1,9 @@
+# V3.2 · Ubuntu JAKA S5 / Quest 遥操作
+
+[下载发布包](https://github.com/guoqingliu666/Teleoperation-jaka-q3s/releases/tag/V3.2) · [一键配置与启动](V3_moveit/QUICKSTART.md) · [验证范围](V3_moveit/docs/V3.2-validation.md)
+
+默认仿真。本次没有实机验收。Ubuntu 24.04 x86_64：`bash INSTALL_UBUNTU.sh`，之后 `bash START_TELEOP.sh`。
+
 # JAKA S5 与 Meta Quest 遥操作
 
 ## V3.1.0 · Ubuntu 上位机

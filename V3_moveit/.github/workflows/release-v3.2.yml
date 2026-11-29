@@ -1,0 +1,87 @@
+name: Build and publish V3.2
+on:
+  push:
+    branches: [release/v3.2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: release-v3.2
+  cancel-in-progress: false
+
+jobs:
+  qualify-and-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: V3_moveit
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Set project-local runtime directories
+        run: |
+          mkdir -p .tmp .cache .ros .colcon log/ros artifacts/release-ci
+          echo "TMPDIR=$PWD/.tmp" >> "$GITHUB_ENV"
+          echo "XDG_CACHE_HOME=$PWD/.cache" >> "$GITHUB_ENV"
+          echo "ROS_HOME=$PWD/.ros" >> "$GITHUB_ENV"
+          echo "COLCON_HOME=$PWD/.colcon" >> "$GITHUB_ENV"
+          echo "ROS_LOG_DIR=$PWD/log/ros" >> "$GITHUB_ENV"
+          echo "PYTHONDONTWRITEBYTECODE=1" >> "$GITHUB_ENV"
+      - name: Install and build on fresh Ubuntu
+        run: |
+          set -o pipefail
+          bash INSTALL_UBUNTU.sh --no-desktop 2>&1 | tee artifacts/release-ci/install.log
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+      - name: ROS Servo and protection integration (fake only)
+        run: |
+          set -o pipefail
+          timeout --signal=INT --kill-after=30s 20m bash tools/verify_ros.sh --servo-only 2>&1 | tee artifacts/release-ci/ros.log
+      - name: GUI to fake feedback and graceful stop
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -o pipefail
+          timeout --signal=INT --kill-after=20s 180s xvfb-run -a bash tools/operator_ros.sh python3 -B tools/operator_smoke.py 2>&1 | tee artifacts/release-ci/gui.log
+      - name: Build portable release and verify its manifest
+        run: |
+          python3 -B tools/package_release.py --output artifacts/release-ci/dist
+          mkdir -p artifacts/release-ci/extracted
+          tar -xzf artifacts/release-ci/dist/V3.2-ubuntu24.04-amd64.tar.gz -C artifacts/release-ci/extracted
+          python3 -B artifacts/release-ci/extracted/V3_moveit/tools/check_distribution.py --verify-manifest
+          python3 -B artifacts/release-ci/extracted/V3_moveit/tools/verify_offline.py
+      - name: Retain evidence including failures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: V3.2-validation-${{ github.run_id }}
+          path: |
+            V3_moveit/artifacts/release-ci/*.log
+            V3_moveit/artifacts/installed_versions.txt
+            V3_moveit/artifacts/operator_smoke.json
+            V3_moveit/artifacts/operator_live_fake.png
+          retention-days: 90
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view V3.2 >/dev/null 2>&1; then
+            echo 'V3.2 already exists; refusing to silently replace a release.' >&2
+            exit 1
+          fi
+          gh release create V3.2 \
+            artifacts/release-ci/dist/V3.2-ubuntu24.04-amd64.tar.gz \
+            artifacts/release-ci/dist/SHA256SUMS \
+            artifacts/release-ci/dist/release_manifest.json \
+            --target "$GITHUB_SHA" --title 'V3.2 · Ubuntu JAKA S5 / Quest 遥操作' \
+            --notes-file docs/V3.2-release-notes.md --draft
+          gh release view V3.2 --json assets --jq '.assets[].name' > artifacts/release-ci/uploaded-assets.txt
+          for name in V3.2-ubuntu24.04-amd64.tar.gz SHA256SUMS release_manifest.json; do
+            grep -Fxq "$name" artifacts/release-ci/uploaded-assets.txt
+          done
+          gh release edit V3.2 --draft=false --latest

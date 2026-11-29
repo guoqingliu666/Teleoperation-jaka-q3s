@@ -1,0 +1,34 @@
+{
+  "scope": "Added before first execution of these two cases; previous 12 cases and failures retained without changed tolerances",
+  "normal_pose": {
+    "input": "10 mm base X and 0.01 rad about normalized [1,2,3] over 4 s, hold 4 s",
+    "strict": true
+  },
+  "exit_recovery_low_bandwidth": {
+    "q5_start": -0.015,
+    "q5_end": 0.435,
+    "ramp_s": 60,
+    "hold_s": 4,
+    "input": "FK pose of swept q5, other reference joints fixed",
+    "expected": "retained task controllability, exit hysteresis, full-pose recovery"
+  },
+  "same_for_all_methods": [
+    "initial state",
+    "100 mm/s profile",
+    "scene",
+    "input",
+    "8 ms grid and 32 ms delay",
+    "orientation limits",
+    "guards"
+  ],
+  "acceptance": {
+    "final_position_m": 0.002,
+    "final_orientation_rad": 0.002,
+    "solver_inactive_at_end": true,
+    "max_orientation_relaxed_rad": 0.08726646259971647,
+    "max_orientation_strict_rad": 0.002,
+    "max_retained_rotation_rad": 0.01,
+    "timing_budget_us": 6000
+  },
+  "timing_scope": "native loop, not ROS callback, reported separately"
+}

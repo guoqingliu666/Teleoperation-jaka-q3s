@@ -167,8 +167,9 @@ def full(context):
         return perform_substitutions(context,normalize_to_list_of_substitutions(value))
     actual=[(resolve(n.node_package),resolve(n.node_executable)) for n in actions if isinstance(n,Node)]
     expected=[('robot_state_publisher','robot_state_publisher'),('controller_manager','ros2_control_node'),
-        ('controller_manager','spawner'),('controller_manager','spawner'),('moveit_ros_move_group','move_group'),
-        ('v3_moveit','v3_fixed_servo_node'),('v3_moveit','supervisor'),('v3_moveit','scene_loader'),('v3_moveit','quest_bridge')]
+        ('controller_manager','spawner'),('controller_manager','spawner'),('v3_moveit','v3_move_group'),
+        ('v3_moveit','v3_fixed_servo_node'),('v3_moveit','supervisor'),('v3_moveit','scene_loader'),
+        ('v3_moveit','planning_readiness'),('v3_moveit','quest_bridge')]
     if %r:expected.append(('rviz2','rviz2'))
     if actual!=expected:raise RuntimeError('Production bringup process contract changed')
     return actions
@@ -366,9 +367,9 @@ def log_findings(text, cleanup=False):
         ('[ERROR]', '[FATAL]', 'Latched stop:', 'STOP NOT CONFIRMED', 'Hardware shutdown unconfirmed', 'process has died'))]
     known = []
     for line in errors:
-        if not cleanup and line.startswith('[move_group-') and (
-            '[move_group.moveit.moveit.ros.occupancy_map_monitor]: No 3D sensor plugin(s) defined for octomap updates' in line or
-            '[move_group.moveit.moveit.plugins.simple_controller_manager]: No controller_names specified.' in line): known.append(line)
+        if not cleanup and line.startswith(('[move_group-','[v3_move_group-')) and (
+            'No 3D sensor plugin(s) defined for octomap updates' in line or
+            'No controller_names specified.' in line): known.append(line)
         elif cleanup and (('[move_group-' in line and 'process has died' in line and 'exit code -11' in line) or
             (line.startswith('[ros2_control_node-') and '[controller_manager.pal_statistics]:' in line and
              line.endswith("Exception in publisher thread: context cannot be slept with because it's invalid!. Aborting!"))): known.append(line)

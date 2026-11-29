@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "source_file": "JAKAS5-Hand-model-SW/（11.16）手臂.SLDASM",
+  "source_file": "/home/gq/projects_lgq/V3_moveit/JAKAS5-Hand-model-SW/（11.16）手臂.SLDASM",
   "source_snapshot": "reference/hand_mount_20261116/source.SLDASM",
   "source_sha256": "da5aeb91e873c3f5b8d7c45e20db93c2c11c882b2f58901640e662ad62d82635",
   "baseline_urdf_sha256": "4fb8952562f4fd96b4508a0f77ef826a0b2645ae846a17a452499f39df3a08cc",

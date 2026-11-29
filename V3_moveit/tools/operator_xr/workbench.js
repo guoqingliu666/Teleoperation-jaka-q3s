@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {OrbitControls} from './vendor/OrbitControls.js';
-import {loadRobot,axes,label} from './robot.js';
+import {loadRobot,axes,label,disposeRobot} from './robot.js';
 import {ROS_TO_XR,placeWorkbench,trailBuckets} from './view.js';
 import {SpatialGuide} from './guidance.js';
 
@@ -23,6 +23,7 @@ class Workbench {
     this.state=null;this.received=0;this.transportAge=0;this.xrSession=null;this.needsPlacement=true;
     this.lastUI=0;this.lastTrail=0;this.frameCount=0;this.lastViews=0;
     this.guide=new SpatialGuide();this.scene.add(this.guide.mesh);
+    this.loadingModel=false;this.modelRetryAt=0;
     this.buildHUD();this.ready=this.load();
     this.ready.catch(error=>{document.querySelector('#loading').textContent='模型加载失败：'+error.message;});
     document.querySelector('#reset').onclick=()=>{this.needsPlacement=true;if(!this.xrSession)this.resetDesktop();};
@@ -40,16 +41,27 @@ class Workbench {
     this.camera.position.set(1.25,1.55,1.65);this.controls.target.set(0,1,0);this.controls.update();
   }
   async load(){
-    const response=await fetch('/xr/model');if(!response.ok)throw Error('模型服务 '+response.status);
-    this.description=await response.json();
-    this.robot=await loadRobot(this.description,(done,total)=>document.querySelector('#loading').textContent=`加载模型 ${done} / ${total}`);
-    this.ros.add(this.robot.root);this.values={...this.description.initial_joints};
+    // 换 TCP 后先完整加载新模型，再替换旧模型；此处只更新显示，
+    // 不重建 WebXR 会话，也不触碰独立的手柄输入发送循环。
+    this.loadingModel=true;
+    const loading=document.querySelector('#loading');loading.hidden=false;
+    try{
+    const response=await fetch('/xr/model',{cache:'no-store',signal:AbortSignal.timeout(3000)});
+    if(!response.ok)throw Error('模型服务 '+response.status);
+    const description=await response.json();
+    const robot=await loadRobot(description,(done,total)=>loading.textContent=`加载模型 ${done} / ${total}`);
+    const previous=this.robot;
+    this.robot=robot;this.description=description;
+    this.ros.add(robot.root);this.values={...description.initial_joints};
+    if(previous){this.ros.remove(previous.root);disposeRobot(previous.root);}
     const base=this.robot.links.get('base_link');base.add(axes(.15));
     const grid=new THREE.GridHelper(3,30,0x557788,0x33495b);grid.rotation.x=Math.PI/2;grid.position.z=-.005;base.add(grid);
     const tcp=axes(.08);tcp.add(label('TCP','#a9bccf',.1));this.robot.links.get('tcp').add(tcp);
-    this.target=axes(.12,true);const tag=label('TARGET','#6ff0cd',.14);tag.position.z=.15;this.target.add(tag);
-    const point=new THREE.Mesh(new THREE.SphereGeometry(.007,12,8),new THREE.MeshBasicMaterial({color:0x69efc8,depthTest:false}));
-    point.renderOrder=110;this.target.add(point);this.target.visible=false;base.add(this.target);
+    this.target=axes(.12,true);const tag=label('TARGET','#ffdc7e',.14);tag.position.z=.15;this.target.add(tag);
+    const point=new THREE.Mesh(new THREE.SphereGeometry(.01,16,12),new THREE.MeshBasicMaterial({color:0xffcc52,depthTest:false,depthWrite:false}));
+    point.renderOrder=115;this.target.add(point);this.target.visible=false;base.add(this.target);
+    this.execution=new THREE.Mesh(new THREE.SphereGeometry(.006,12,8),new THREE.MeshBasicMaterial({color:0x63efec,depthTest:false,depthWrite:false}));
+    this.execution.add(label('EXEC','#63efec',.1));this.execution.visible=false;this.execution.renderOrder=116;base.add(this.execution);
     this.trails=Array.from({length:20},(_,i)=>{
       const color=new THREE.Color().setHSL(.45+i/19*.33,.8,.62);
       const geometry=new THREE.BufferGeometry();
@@ -58,7 +70,11 @@ class Workbench {
       const line=new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({color,transparent:true,opacity:.9*(1-i/20),depthTest:false,depthWrite:false}));
       line.frustumCulled=false;line.renderOrder=105;base.add(line);return line;
     });
-    document.querySelector('#loading').hidden=true;document.body.dataset.modelReady='true';
+    loading.hidden=true;document.body.dataset.modelReady='true';
+    document.body.dataset.modelRevision=description.model_sha256;
+    }finally{
+      this.loadingModel=false;this.modelRetryAt=performance.now()+1000;
+    }
   }
   buildHUD(){
     this.hudCanvas=document.createElement('canvas');this.hudCanvas.width=1024;this.hudCanvas.height=192;
@@ -75,6 +91,9 @@ class Workbench {
         const data=await response.json();
         if(data.schema!==1)throw Error('状态格式不符');
         this.state=data;this.received=performance.now();this.transportAge=(this.received-began)/1000;
+        if(data.model_sha256&&data.model_sha256!==this.description?.model_sha256&&!this.loadingModel&&performance.now()>=this.modelRetryAt){
+          this.load().catch(error=>{document.querySelector('#loading').textContent='模型更新失败，正在重试：'+error.message;});
+        }
       }catch(_){/* Local ageing immediately removes live labels/targets on loss. */}
       // A headset may suspend flat-page animation frames before entering XR.
       // Keep the status accessible there; XR frames also enforce local expiry.
@@ -86,8 +105,18 @@ class Workbench {
     const elapsed=(performance.now()-this.received)/1000+this.transportAge;
     this.guide.update(this.state?.guidance,elapsed);
     if(!this.robot)return;
+    // 版本不一致时不能用新关节反馈驱动旧 TCP 模型，否则会形成
+    // “目标坐标正确、画出的 TCP 却偏移”的假象。加载后自动恢复显示。
+    const modelCurrent=!this.state?.model_sha256||this.state.model_sha256===this.description.model_sha256;
+    this.robot.root.visible=modelCurrent;
+    if(!modelCurrent){
+      this.hud.visible=false;
+      document.querySelector('#feedback').textContent='正在更新 TCP / 机器人模型';
+      document.body.dataset.modelReady='false';
+      return;
+    }
     const state=this.state,armLive=!!state?.arm_fresh&&elapsed+state.arm_age_s<.5;
-    const handLive=!!state?.hand_fresh&&elapsed+state.hand_age_s<state.hand_ttl_s;
+    const handLive=!!(state?.hand_fresh||state?.hand_simulated)&&elapsed+state.hand_age_s<state.hand_ttl_s;
     if(state){
       for(const [name,value] of Object.entries(state.joints)){
         if(Number.isFinite(value)&&(name.startsWith('DH_')?handLive:armLive))this.values[name]=value;
@@ -97,6 +126,9 @@ class Workbench {
     const target=state?.target;
     this.target.visible=!!target&&elapsed+target.age_s<.15;
     if(this.target.visible){this.target.position.fromArray(target.position_m);this.target.quaternion.fromArray(target.quaternion_xyzw);}
+    const execution=state?.execution_target;
+    this.execution.visible=!!execution&&elapsed+execution.age_s<.15;
+    if(this.execution.visible)this.execution.position.fromArray(execution.position_m);
     if(t-this.lastTrail>30){
       this.lastTrail=t;
       trailBuckets(state?.trail||[],elapsed).forEach((positions,i)=>{
@@ -108,14 +140,18 @@ class Workbench {
     if(t-this.lastUI>200){
       this.lastUI=t;
       const feedback=armLive?`${state.mode==='hardware'?'真机':'仿真'} · 实时关节反馈`:'模型预览 · 无新鲜机械臂反馈';
-      const targetText=this.target.visible?'目标 / mm  '+target.position_m.map((v,i)=>`${'XYZ'[i]} ${(v*1000).toFixed(1)}`).join('   '):'目标 · 等待跟随';
+      const targetText=this.target.visible?'请求 / mm  '+target.position_m.map((v,i)=>`${'XYZ'[i]} ${(v*1000).toFixed(1)}`).join('   '):'目标 · 等待跟随';
+      const difference=state?.target_separation;
+      const targetHint=this.target.visible&&this.execution.visible&&difference?.separated
+        ?`请求 / 执行相差 ${difference.distance_mm.toFixed(1)} mm · 请求已保留`
+        :'黄球：请求 · 青点：执行 · 工作台尚未与实物对齐';
       const badge=document.querySelector('#feedback');badge.textContent=feedback;badge.classList.toggle('live',armLive);
-      document.querySelector('#target').textContent=targetText;
-      document.querySelector('#hand').textContent=handLive?'灵巧手 · 实时反馈':'灵巧手 · 模型预览';
+      document.querySelector('#target').textContent=targetText+' · '+targetHint;
+      document.querySelector('#hand').textContent=handLive?(state.hand_simulated?'灵巧手 · 仿真姿态':'灵巧手 · 实时反馈'):'灵巧手 · 模型预览';
       const ctx=this.hudCanvas.getContext('2d');ctx.clearRect(0,0,1024,192);
       ctx.fillStyle='#0c1c2aee';ctx.fillRect(0,0,1024,192);ctx.fillStyle=armLive?'#74ecc4':'#f5c382';ctx.font='500 32px system-ui';ctx.fillText(feedback,26,47);
       ctx.fillStyle='#deebf5';ctx.font='27px system-ui';ctx.fillText(targetText,26,94);
-      ctx.fillStyle='#98b4c9';ctx.font='23px system-ui';ctx.fillText('基坐标 · 虚拟工作台尚未与实物对齐',26,145);this.hudTexture.needsUpdate=true;
+      ctx.fillStyle='#98b4c9';ctx.font='23px system-ui';ctx.fillText(targetHint,26,145);this.hudTexture.needsUpdate=true;
       this.hud.visible=!!this.xrSession&&this.target.visible;
       document.body.dataset.armFresh=String(armLive);document.body.dataset.targetVisible=String(this.target.visible);
     }

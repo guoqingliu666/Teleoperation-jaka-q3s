@@ -30,6 +30,7 @@ class JakaSystem : public hardware_interface::SystemInterface {
     try {
       auto p=info.hardware_parameters;
       if (p.at("allow_hardware")!="true") throw std::runtime_error("hardware explicitly disabled");
+      if(p.count("follow_tcp_mm_s"))guard_.set_follow_speed(p.at("follow_tcp_mm_s"));
       ip_=p.at("robot_ip"); client_=p.at("edg_client_ip"); port_=std::stoi(p.at("edg_port"));
       if(const char* path=std::getenv("V3_EDG_AUDIT_PATH")){
         edg_audit_path_=path;
@@ -195,7 +196,13 @@ class JakaSystem : public hardware_interface::SystemInterface {
       if(!std::isfinite(delivery_dt)||delivery_dt<.004||delivery_dt>.012)
         throw std::runtime_error("invalid hardware delivery interval");
       Joints target=lease?command_:initial_;
-      guard_.check(target,actual,.008);
+      try{guard_.check(target,actual,.008);}
+      catch(const std::exception& error){
+        size_t worst=0;for(size_t i=1;i<6;++i)if(std::abs(target[i]-actual[i])>std::abs(target[worst]-actual[worst]))worst=i;
+        throw std::runtime_error(std::string(error.what())+" joint="+std::to_string(worst+1)+
+          " send_target_rad="+std::to_string(target[worst])+" measured_rad="+std::to_string(actual[worst])+
+          " feedback_age_ms="+std::to_string((now-fresh)*1000.));
+      }
       JointValue cmd{};std::copy(target.begin(),target.end(),cmd.jVal);
       checked(edg_servo_j_extend(&handle_,&cmd,ABS,1,0),"EDG joint target");previous_send_=now;
       if(seconds()-now>.012)throw std::runtime_error("SDK send overrun");
@@ -248,7 +255,10 @@ class JakaSystem : public hardware_interface::SystemInterface {
           if(stop_requested_||!running_||fault_)break;
           checked(get_robot_status_simple(&handle_,&s),"safety power");
         }
-        if(m.isInEstop||m.isInCollision||m.isOnLimit||s.errcode||s.powered_on!=1||s.enabled!=1)throw std::runtime_error("raw cabinet fault");
+        if(m.isInEstop||m.isInCollision||m.isOnLimit||s.errcode||s.powered_on!=1||s.enabled!=1)
+          throw std::runtime_error("raw cabinet fault errcode="+std::to_string(s.errcode)+
+            " estop="+std::to_string(m.isInEstop)+" collision="+std::to_string(m.isInCollision)+
+            " limit="+std::to_string(m.isOnLimit)+" powered="+std::to_string(s.powered_on)+" enabled="+std::to_string(s.enabled));
         safety_at_=start; // 查询开始时间，不用返回时间掩盖 SDK 长等待。
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
       }

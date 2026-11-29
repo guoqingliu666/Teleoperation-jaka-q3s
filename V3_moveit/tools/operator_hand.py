@@ -5,6 +5,13 @@ from PyQt5 import QtCore
 from operator_settings import ROOT,atomic
 from operator_hand_access import native_command,connection_error
 
+def display_joint_positions(positions):
+    """DH116 encoder travel and URDF linkage, shared by feedback and simulation."""
+    names=['finger11','finger12','finger21','finger31','finger41','finger51']
+    q={n:math.radians(p/10000*a) for n,p,a in zip(names,positions,[60,30,80,80,80,80])}
+    for child,parent,k,b in [('finger13','finger12',1.2334,.004592),('finger22','finger21',1.1411,.011072),('finger32','finger31',1.1411,.011072),('finger42','finger41',1.1376,.011072),('finger52','finger51',1.1516,.011072)]:q[child]=q[parent]*k+b
+    return dict(joint_names=list(q),position=list(q.values()))
+
 def decode_sample(d, now, previous=0):
     """Validate fresh transport, raw frame, and SDK clipping independently."""
     if d.get('event')!='sample' or d.get('valid') is not True or d.get('wkc')!=1 or d.get('decode_result')!=0:
@@ -28,10 +35,7 @@ def decode_sample(d, now, previous=0):
     if alarm:info['detail']='六轴反馈在线 · 状态异常 '+str(states)
     # Until homing is reported, leave the articulated model as a preview.
     if homed:
-        names=['finger11','finger12','finger21','finger31','finger41','finger51']
-        q={n:math.radians(p/10000*a) for n,p,a in zip(names,positions,[60,30,80,80,80,80])}
-        for child,parent,k,b in [('finger13','finger12',1.2334,.004592),('finger22','finger21',1.1411,.011072),('finger32','finger31',1.1411,.011072),('finger42','finger41',1.1376,.011072),('finger52','finger51',1.1516,.011072)]:q[child]=q[parent]*k+b
-        info.update(joint_names=list(q),position=list(q.values()))
+        info.update(display_joint_positions(positions))
     return info
 
 class HandConnection(QtCore.QObject):

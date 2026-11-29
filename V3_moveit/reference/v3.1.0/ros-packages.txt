@@ -28,3 +28,4 @@ ros-jazzy-moveit-setup-core-plugins	2.12.4-1noble.20260617.155313
 ros-jazzy-moveit-setup-framework	2.12.4-1noble.20260617.155018
 ros-jazzy-moveit-setup-srdf-plugins	2.12.4-1noble.20260617.155319
 ros-jazzy-moveit-simple-controller-manager	2.12.4-1noble.20260617.143309
+
