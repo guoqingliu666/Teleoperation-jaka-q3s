@@ -78,6 +78,26 @@ jobs:
           echo "ROS_HOME=$PWD/V3_moveit/.ros" >> "$GITHUB_ENV"
           echo "COLCON_HOME=$PWD/V3_moveit/.colcon" >> "$GITHUB_ENV"
           echo "ROS_LOG_DIR=$PWD/V3_moveit/log/ros" >> "$GITHUB_ENV"
+      - name: Fix early shutdown race and preserve exact failure evidence
+        run: |
+          python3 - <<'PY_LIFECYCLE'
+          from pathlib import Path
+          import hashlib,subprocess
+          checks={'src/v3_moveit/cpp/move_group_lifecycle.cpp': ['13a8039fe4bac09a688c77cd8fc728233f24775e29a546c6f3938d484a02f279', 'c0be1d661ec46026cb77aa077eb8d9a698ee4933789993733c635d992c993033'], 'src/v3_moveit/v3_moveit/supervisor.py': ['d9a625baec41fb6d13a35bd853d934a4671496a84373413f8a528e5b02885570', '327e5e30e6a0a7477de2da3120597ac4671db5eaa96565eb1815ee3cac31b53f']}
+          for f,(before,after) in checks.items():
+              assert hashlib.sha256(Path('V3_moveit',f).read_bytes()).hexdigest()==before
+          patch=Path('V3_moveit/.tmp/release-lifecycle.patch')
+          patch.write_text("--- a/V3_moveit/src/v3_moveit/cpp/move_group_lifecycle.cpp\n+++ b/V3_moveit/src/v3_moveit/cpp/move_group_lifecycle.cpp\n@@ -338,6 +338,11 @@\n     executor.add_node(nh);\n     // Keep the context valid while monitors and capabilities are destroyed.\n     std::thread spin([&executor]{executor.spin();});\n+    // cancel() is not latched before spin() begins. SIGINT during MoveIt\n+    // initialization can otherwise cancel first, then join a newly spinning\n+    // executor forever. Wait for its observable start before cancellation.\n+    while(!executor.is_spinning() && rclcpp::ok())\n+      std::this_thread::sleep_for(std::chrono::milliseconds(1));\n     while(!shutdown_requested && rclcpp::ok())std::this_thread::sleep_for(std::chrono::milliseconds(10));\n     executor.cancel();spin.join();\n     executor.remove_node(nh);\n--- a/V3_moveit/src/v3_moveit/v3_moveit/supervisor.py\n+++ b/V3_moveit/src/v3_moveit/v3_moveit/supervisor.py\n@@ -467,7 +467,10 @@\n             if self.service_future is not None and self.service_future.done():\n                 if not self.service_future.result().success:self.fault('Servo POSE mode rejected');return\n                 if healthy:self.mode='IDLE';self.service_future=None\n-        elif self.mode!='FAULT' and not healthy:self.fault('scene or joint feedback expired')\n+        elif self.mode!='FAULT' and not healthy:\n+            self.fault('scene or joint feedback expired: '\n+                       f'scene_ready={self.scene_ready}, scene_age_ms={(now-self.scene_at)*1000:.3f}, '\n+                       f'joint_receipt_age_ms={(now-self.joint_at)*1000:.3f}')\n         if self.held and (now-self.input_at>.08 or now-self.goal_at>.08):\n             self.held=False;self.epoch.invalidate();self.cancel('input expired')\n         if self.mode=='IDLE' and self.held and self.goal is not None:\n")
+          subprocess.run(['git','apply','--check',str(patch)],check=True)
+          subprocess.run(['git','apply',str(patch)],check=True)
+          for f,(before,after) in checks.items():
+              assert hashlib.sha256(Path('V3_moveit',f).read_bytes()).hexdigest()==after
+          p=Path('V3_moveit/docs/V3.2-validation.md')
+          p.write_text(p.read_text()+'\n## 第 6 次发布复验：退出竞争与反馈失鲜\n\n[CI 46278158857](https://github.com/guoqingliu666/Teleoperation-jaka-q3s/actions/runs/46278158857) 的全新安装、构建与控制器激活/取消检查通过。ROS smoke 确认 RELEASED 就绪并进入 FOLLOW，随后 Supervisor 报反馈失鲜；轨迹转发停止后队列到达非零速度末端，重复最后位置的候选被最终 Guard 拒绝（index 1232，最大离散 jerk 70.580 rad/s³）。这不是正常受控停车通过，不能归因于奇异算法，且现有日志不能区分最先失鲜的是场景还是关节；新增各通道年龄诊断，原有时效和动态阈值不变。\nGUI 已收到关节反馈，静止 fake Guard 的 1044 次写入无拒绝；测试在 MoveGroup 初始化结束前发出 SIGINT。代码审查确认 cancel-before-spin 竞争：cancel() 在 spin() 开始前并不锁存，主线程可能永久 join。现等待 executor.is_spinning() 确认启动再取消，保持 ROS context 有效直到组件销毁；不强杀进程。该修复不宣称已解决所有共享云主机的调度失鲜。\n失败日志和原始最终指令、转发轨迹、GUI 会话记录保存在 reference/release_validation/；后续通过记录如存在，仅代表记录的运行条件，无实机或真实手柄验收。\n')
+          PY_LIFECYCLE
+          gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/141394021394/logs" > V3_moveit/reference/release_validation/ci_failure_46278158857.log
+          gh run download 46278158857 --name V3.2-validation-46278158857 --dir V3_moveit/.tmp/ci6-evidence
+          tar -czf V3_moveit/reference/release_validation/ci_failure_46278158857.tar.gz -C V3_moveit/.tmp/ci6-evidence .
       - name: Commit verified source and feedback compatibility fix on an isolated branch
         run: |
           git config user.name 'github-actions[bot]'
