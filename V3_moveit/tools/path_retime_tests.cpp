@@ -65,6 +65,12 @@ int main() {
     check({q(.8,-.4),q(.82,-.4),q(.82,-.38)},3);
     check({q(0.),q(.02),q(0.)},3);
     check({q(.3),q(.3)},1);
+    // Near-zero joint displacement must not make native multi-axis Phase
+    // fallback change the geometric line. Scalar Ruckig uses all six bounds.
+    for(double tiny:{0.,1e-14,1e-12,1e-9,1e-6}) {
+      check({{-.54,1.54,-1.30,1.43,2.00,.57},
+             {-.53,1.52,-1.28,1.44,2.00+tiny,.59}},2);
+    }
     // Captured six-axis OMPL path that previously started at nonzero v/a.
     check({
       {-0.5610825730281083,1.5856222980266734,-1.3430758018114668,1.4126046666970458,2.0086184585364566,0.5435565864742854},

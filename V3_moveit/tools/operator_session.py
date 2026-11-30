@@ -186,7 +186,13 @@ class Session:
                 if chunk:print(chunk,end='',flush=True)
                 if cues and not self.cancel and not announced and (cues=='continuous' or 'READY: Grip' in log.read_text()):
                     announced=True;env=dict(os.environ,ROS_DOMAIN_ID=os.environ.get('ROS_DOMAIN_ID','90'),ROS_LOCALHOST_ONLY='1',ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST',ROS_STATIC_PEERS='')
-                    self.cue=subprocess.Popen([sys.executable,'-B','tools/operator_audio.py','--session-started',str(self.started),'--mode','hardware' if self.args.hardware else 'fake']+(['--continuous'] if cues=='continuous' else []),cwd=ROOT,env=env,stdin=subprocess.DEVNULL)
+                    diagnostics = self.out/'follow_diagnostics.jsonl'
+                    self.events[-1]['follow_diagnostics'] = str(diagnostics)
+                    cue_args = [sys.executable, '-B', 'tools/operator_audio.py', '--session-started', str(self.started),
+                                '--mode', 'hardware' if self.args.hardware else 'fake', '--diagnostics', str(diagnostics)]
+                    if cues == 'continuous':
+                        cue_args.append('--continuous')
+                    self.cue=subprocess.Popen(cue_args,cwd=ROOT,env=env,stdin=subprocess.DEVNULL)
                     emit('正在连接控制器。' if cues=='continuous' else '开发检查已就绪，请看头显提示。',ready=cues!='continuous')
                 time.sleep(.05)
             code=self.child.returncode;self.child=None
@@ -291,14 +297,22 @@ class Session:
             emit('检查通过。',passed=True,report=str(result),release_stop=stopped_event(d,'RELEASED'),joystick_stop=stopped_event(d,'SOFTWARE_STOP'))
         else:
             assert_domain_empty(self.check_cancel)
-            argv=['ros2','launch','--noninteractive','v3_moveit','bringup.launch.py','mode:='+('hardware' if self.args.hardware else 'fake'),'runtime_config:='+str(runtime),'rviz:=false','sigterm_timeout:=86400','sigkill_timeout:=86400']
+            argv=['ros2','launch','--noninteractive','v3_moveit','bringup.launch.py','mode:='+('hardware' if self.args.hardware else 'fake'),'runtime_config:='+str(runtime),'diagnostic_output:='+str(self.out/'decisions'),'rviz:=false','sigterm_timeout:=86400','sigkill_timeout:=86400']
+            from operator_settings import MIN_TCP_MM_S, validate_follow_speed
+            speed=validate_follow_speed(getattr(self.args,'follow_tcp_mm_s',MIN_TCP_MM_S))
+            argv.append(f'follow_tcp_mm_s:={speed}')
+            if not self.args.hardware:
+                # 日常仿真也检查最终输出的速度、加速度、jerk、关节限位和跟随误差。
+                # 反馈仍是理想模型，不能据此认定真机延迟、接触和停距已经验证。
+                argv.extend(['guarded_fake:=true','guard_strict:=true',
+                             'guard_audit_path:='+str(self.out/'guard.jsonl')])
             if self.args.hardware:
                 # Recheck after waiting for the operator. The driver validates live
                 # state, FK, tool, payload and fresh stationary feedback before Servo.
                 validate_site(ROOT)
                 validate_teleop_runtime(runtime)
                 argv.append('payload_config:='+str(ROOT/'src/v3_moveit/config/payload.json'))
-            self.run_child(argv,'正在启动'+('真机' if self.args.hardware else '仿真')+'遥操作。',cues='continuous')
+            self.run_child(argv,'正在启动'+('真机' if self.args.hardware else '仿真')+f'遥操作，TCP 跟随上限 {speed:,} mm/s。',cues='continuous')
     def run(self):
         code=0
         self.update_guidance()
@@ -319,7 +333,10 @@ class Session:
         return code
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--hardware',action='store_true');parser.add_argument('--task',choices=['commission','teleop','prepare'],default='teleop');args=parser.parse_args()
+    from operator_settings import MIN_TCP_MM_S
+    parser=argparse.ArgumentParser();parser.add_argument('--hardware',action='store_true');parser.add_argument('--task',choices=['commission','teleop','prepare'],default='teleop')
+    parser.add_argument('--follow-tcp-mm-s',type=int,default=MIN_TCP_MM_S)
+    args=parser.parse_args()
     os.chdir(ROOT)
     lock=(ROOT/'.cache/operator/control.lock').open('w')
     try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)

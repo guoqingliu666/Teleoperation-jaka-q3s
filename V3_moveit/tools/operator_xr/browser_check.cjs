@@ -1,10 +1,10 @@
 // Real Chromium/WebGL, with an explicitly synthetic XR runtime and isolated relay.
-const {chromium}=require('playwright');
+const {chromium}=require('/home/gq/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const fs=require('fs');const assert=require('assert/strict');
 const [url,output,fixturePath]=process.argv.slice(2);
 const cases=JSON.parse(fs.readFileSync(fixturePath,'utf8'));
 (async()=>{
-  const browser=await chromium.launch({executablePath:process.env.V3_CHROMIUM||undefined,headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader'],downloadsPath:output});
+  const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader'],downloadsPath:output});
   try{
     const page=await browser.newPage({viewport:{width:1440,height:1060},ignoreHTTPSErrors:true}),errors=[];
     const inputSockets=[];page.on('websocket',socket=>{if(new URL(socket.url()).pathname==='/input')inputSockets.push(socket);});
@@ -83,12 +83,30 @@ const cases=JSON.parse(fs.readFileSync(fixturePath,'utf8'));
     },cases);
     assert(math.fkErrors.every(v=>v<1e-10));assert(Math.abs(math.mapped[0]-1)<1e-12&&Math.abs(math.mapped[1]-3)<1e-12&&Math.abs(math.mapped[2]+2)<1e-12);
     assert.equal(math.gap,0);assert.equal(math.expired,0);
-    let disconnected=false,phase='ready';
-    await page.route('**/xr/state',route=>disconnected?route.abort():route.fulfill({json:{schema:1,arm_fresh:true,arm_age_s:.01,mode:'fake',hand_fresh:false,hand_age_s:null,hand_ttl_s:.08,
-      guidance:{phase,mode:'fake',task:'teleop',tool_id:1,ttl_s:.4,instruction:''},
+    const originalModel=await page.evaluate(async()=>await (await fetch('/xr/model')).json());
+    const updatedModel=structuredClone(originalModel);updatedModel.model_sha256='synthetic-new-tcp';
+    const tcpJoint=updatedModel.joints.find(j=>j.child==='tcp');tcpJoint.origin.xyz[2]+=.025;
+    let servedModel=originalModel,disconnected=false,phase='ready';
+    await page.route('**/xr/model',route=>route.fulfill({json:servedModel}));
+    const singularHalt={reason:'singularity_halt',title:'奇异保护停机',detail:'指令姿态条件数 30.38，硬停线 30。Servo 同时报碰撞接近减速。',halt:true};
+    await page.route('**/xr/state',route=>disconnected?route.abort():route.fulfill({json:{schema:1,model_sha256:servedModel.model_sha256,arm_fresh:true,arm_age_s:.01,mode:'fake',hand_fresh:false,hand_simulated:true,hand_age_s:.01,hand_ttl_s:.08,
+      guidance:{phase,mode:'fake',task:'teleop',tool_id:1,ttl_s:.4,instruction:'',protection:phase==='singularity_halt'?singularHalt:null},
       joints:Object.fromEntries(cases[0].q.map((v,i)=>['joint_'+(i+1),v])),target:{position_m:[.35,-.15,.4],quaternion_xyzw:[0,0,.382683432365,.923879532511],age_s:.01},target_session:10,
+      execution_target:{position_m:[.30,-.15,.4],quaternion_xyzw:[0,0,.382683432365,.923879532511],age_s:.01},target_separation:{distance_mm:50,angle_deg:0,separated:true},
       trail:Array.from({length:80},(_,i)=>({position_m:[.35-.08*Math.cos(i/79*5),-.15+.08*Math.sin(i/79*5),.4],age_s:(79-i)/20,segment:i<40?1:2}))}}));
     await page.waitForFunction(()=>document.body.dataset.targetVisible==='true');
+    await page.waitForFunction(()=>document.querySelector('#hand').textContent==='灵巧手 · 仿真姿态');
+    assert((await page.locator('#target').textContent()).includes('50.0 mm'));
+    // 同一页面自动换 TCP，再换回；不能要求操作者退出/重进 XR 才刷新模型。
+    servedModel=updatedModel;
+    await page.waitForFunction(()=>document.body.dataset.modelRevision==='synthetic-new-tcp'&&document.body.dataset.modelReady==='true');
+    const modelChange=await page.evaluate(async()=>{
+      const {workbench:w}=await import('/xr/workbench.js');
+      return {tcp:w.robot.joints.get(w.description.joints.find(j=>j.child==='tcp').name).turn.parent.position.toArray(),roots:w.ros.children.length};
+    });
+    assert.deepEqual(modelChange.tcp,tcpJoint.origin.xyz);assert.equal(modelChange.roots,1);
+    servedModel=originalModel;
+    await page.waitForFunction(hash=>document.body.dataset.modelRevision===hash&&document.body.dataset.modelReady==='true',originalModel.model_sha256);
     await page.evaluate(async()=>{
       const {workbench:w}=await import('/xr/workbench.js');w.renderer.setAnimationLoop(null);
       w.received=performance.now();w.transportAge=0;w.lastUI=0;w.renderDesktop(performance.now());
@@ -147,7 +165,7 @@ const cases=JSON.parse(fs.readFileSync(fixturePath,'utf8'));
     };
     const stereo=await capture('stereo');assert(stereo.left>5000&&stereo.right>5000);assert(stereo.difference>10000);assert.equal(stereo.error,0);
     const visualStates=[];
-    for(const [code,grip,title] of [['ready',0,'可以开始遥操作'],['following',1,'TCP1 跟随中'],['paused',0,'已暂停跟随']]){
+    for(const [code,grip,title] of [['ready',0,'可以开始遥操作'],['following',1,'TCP1 跟随中'],['singularity_halt',1,'奇异保护停机'],['paused',0,'已暂停跟随']]){
       phase=code;await page.evaluate(v=>xrTest.grip=v,grip);
       await page.waitForFunction(c=>document.querySelector('#guide').dataset.phase===c,code);
       const cue=await page.evaluate(async()=>{
@@ -156,6 +174,15 @@ const cases=JSON.parse(fs.readFileSync(fixturePath,'utf8'));
                 stereoViews:w.lastViews,texture:w.guide.canvas.toDataURL()};
       });
       assert(cue.visible&&cue.stereoViews===2);assert.equal(cue.title,title);
+      if(code==='singularity_halt'){
+        assert.equal(await page.locator('#guide small').textContent(),singularHalt.detail);
+        // A relay started before the display update still passes the phase.
+        const fallback=await page.evaluate(async()=>{
+          const {guidanceView}=await import('/xr/guidance.js');
+          return guidanceView({phase:'singularity_halt',ttl_s:.4},0).title;
+        });
+        assert.equal(fallback,title);
+      }
       fs.writeFileSync(output+'/guide_'+code+'.png',Buffer.from(cue.texture.split(',')[1],'base64'));
       await capture('stereo_'+code);visualStates.push(cue.title);
     }
@@ -183,7 +210,7 @@ const cases=JSON.parse(fs.readFileSync(fixturePath,'utf8'));
     await page.waitForFunction(async()=>!document.body.classList.contains('xr')&&!(await (await fetch('/xr/health')).json()).input_active);
     assert((await page.locator('#status').textContent()).includes('追踪空间已重置，输入已停止'));
     assert.deepEqual(errors,[]);
-    const report={passed:true,realChromium:true,syntheticXR:true,physicalHeadset:false,math,targetDebug,stereo,shifted,visualStates,disconnectHidesTarget:true,stopEndsSession:stopped,reentered:true,floorResetBeforeInputContinues:true,floorResetDuringInputStops:true,errors};
+    const report={passed:true,realChromium:true,syntheticXR:true,physicalHeadset:false,modelChange,simulationLabel:true,executionTarget:true,math,targetDebug,stereo,shifted,visualStates,disconnectHidesTarget:true,stopEndsSession:stopped,reentered:true,floorResetBeforeInputContinues:true,floorResetDuringInputStops:true,errors};
     fs.writeFileSync(output+'/browser.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report));
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -46,6 +46,7 @@
 #include <visualization_msgs/msg/marker_array.hpp>
 #include "target_markers.hpp"
 #include "target_overlay.hpp"
+#include "hand_display.hpp"
 #include <rviz_common/frame_manager_iface.hpp>
 class DisplayState : public robot_state_publisher::RobotStatePublisher {
 public:
@@ -79,7 +80,6 @@ int main(int argc,char**argv){
  auto target_pub=state->create_publisher<visualization_msgs::msg::MarkerArray>("/v3/display_hand_target",1);
  auto target_layer=manager->createDisplay("rviz_default_plugins/MarkerArray","Hand target / 5 second trail",true);
  target_layer->subProp("Topic")->setValue("/v3/display_hand_target");
- auto target_axes=std::make_unique<TargetOverlay>(manager->getSceneManager());
  auto base_axes=manager->createDisplay("rviz_default_plugins/Axes","Robot base coordinates",true);
  base_axes->subProp("Reference Frame")->setValue("base_link");base_axes->subProp("Length")->setValue(.15);base_axes->subProp("Radius")->setValue(.002);
  auto axes=manager->createDisplay("rviz_default_plugins/Axes","TCP",true);axes->subProp("Reference Frame")->setValue("tcp");axes->subProp("Length")->setValue(.08);axes->subProp("Radius")->setValue(.002);
@@ -111,8 +111,9 @@ int main(int argc,char**argv){
  for(const char* name:{"finger11","finger12","finger13","finger14","finger21","finger22","finger23","finger31","finger32","finger33","finger41","finger42","finger43","finger51","finger52","finger53"})q[std::string("DH_")+name]=0.;
  QObject::connect(&timer,&QTimer::timeout,[&](){
    if(getppid()!=parent){app.quit();return;}
+   QJsonObject scene_data;
    QFile f(root+"/.cache/operator/scene_state.json");if(f.open(QIODevice::ReadOnly)){
-     auto d=QJsonDocument::fromJson(f.readAll()).object();auto a=d["joint_radians"].toArray();
+     auto d=QJsonDocument::fromJson(f.readAll()).object();scene_data=d;auto a=d["joint_radians"].toArray();
      target_session_floor=d["target_session_started"].toDouble();
      double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
      if(d["fresh"].toBool() && now-d["updated"].toDouble()<.5 && a.size()==6)for(int i=0;i<6;i++)q["joint_"+std::to_string(i+1)]=a[i].toDouble();
@@ -121,7 +122,8 @@ int main(int argc,char**argv){
      }
    }
    QFile handfile(root+"/.cache/operator/media/status.json");
-   if(handfile.open(QIODevice::ReadOnly)){
+   const bool simulated_hand=scene_data["mode"].toString()=="fake";
+   if(!simulated_hand&&handfile.open(QIODevice::ReadOnly)){
      auto media=QJsonDocument::fromJson(handfile.readAll()).object();auto d=media["devices"].toObject()["hand"].toObject();
      double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
      if(d["ok"].toBool() && now-media["updated"].toDouble()<1.5 && now-d["updated"].toDouble()<1.5){
@@ -133,12 +135,21 @@ int main(int argc,char**argv){
    double hand_now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
    QJsonObject grasp_data;
    for(const auto& file:{"/.cache/operator/dh116_status.json","/.cache/operator/grasp_state.json"}){
+     if(simulated_hand)break;
      QFile input(root+file);if(!input.open(QIODevice::ReadOnly))continue;
      auto d=QJsonDocument::fromJson(input.readAll()).object();double age=hand_now-d["updated"].toDouble();
      if(d["ok"].toBool() && age>=0 && age<.08){
        auto names=d["joint_names"].toArray();auto angles=d["position"].toArray();
        for(int i=0;i<names.size()&&i<angles.size();i++)q["DH_"+names[i].toString().toStdString()]=angles[i].toDouble();
        if(QString(file).contains("grasp"))grasp_data=d;
+     }
+   }
+   if(simulated_hand){
+     QFile input(root+"/.cache/operator/sim_hand_state.json");
+     if(input.open(QIODevice::ReadOnly)){
+       auto data=QJsonDocument::fromJson(input.readAll()).object();
+       double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+       for(const auto& joint:hand_display::simulated(data,scene_data,now))q[joint.first]=joint.second;
      }
    }
    visualization_msgs::msg::MarkerArray markers;
@@ -163,12 +174,13 @@ int main(int argc,char**argv){
    force_pub->publish(markers);
    QFile target_file(root+"/.cache/operator/target_state.json");QJsonObject target_data;
    if(target_file.open(QIODevice::ReadOnly))target_data=QJsonDocument::fromJson(target_file.readAll()).object();
-   auto target_markers=target_display::make(target_data,hand_now,target_session_floor);
+   double target_now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+   auto target_markers=target_display::make(target_data,target_now,target_session_floor);
    Ogre::Vector3 base_position;Ogre::Quaternion base_orientation;
    bool base_valid=manager->getFrameManager()->getTransform(std::string("base_link"),base_position,base_orientation);
-   target_axes->update(target_markers,base_position,base_orientation,base_valid);
-   target_markers.markers.erase(std::remove_if(target_markers.markers.begin(),target_markers.markers.end(),[](const auto& m){return m.action==m.ADD&&m.id<20;}),target_markers.markers.end());
-   target_pub->publish(target_markers);
+   auto trail_markers=target_markers;
+   trail_markers.markers.erase(std::remove_if(trail_markers.markers.begin(),trail_markers.markers.end(),[](const auto& m){return m.action==m.ADD&&m.id<20;}),trail_markers.markers.end());
+   target_pub->publish(trail_markers);
    state->pose(q);rclcpp::spin_some(state);
    QFile sizefile(root+"/.cache/operator/scene_viewport.json");QJsonObject size;
    if(sizefile.open(QIODevice::ReadOnly))size=QJsonDocument::fromJson(sizefile.readAll()).object();
@@ -195,6 +207,11 @@ int main(int argc,char**argv){
    }
    view->getCamera()->setAutoAspectRatio(false);view->getCamera()->setAspectRatio(float(width)/height);
    target->update();Ogre::PixelBox box(width,height,1,Ogre::PF_BYTE_RGBA,pixels.data());target->copyContentsToMemory(Ogre::Box(0,0,width,height),box,Ogre::RenderTarget::FB_AUTO);
+   Ogre::Matrix4 base_transform=Ogre::Matrix4::IDENTITY;
+   if(base_valid)base_transform.makeTransform(base_position,Ogre::Vector3::UNIT_SCALE,base_orientation);
+   auto clip=view->getCamera()->getProjectionMatrix()*view->getCamera()->getViewMatrix()*base_transform;
+   QImage frame(pixels.data(),width,height,width*4,QImage::Format_RGBA8888);
+   bool target_visible=target_overlay::paint(frame,target_markers,clip,base_valid);
    header->seq=++sequence;__sync_synchronize();header->width=width;header->height=height;header->stride=width*4;
    header->updated=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();header->distance=view->subProp("Distance")->getValue().toDouble();
    std::memcpy(memory+64,pixels.data(),pixels.size());__sync_synchronize();header->seq=++sequence;
@@ -204,9 +221,9 @@ int main(int argc,char**argv){
      window.setProperty("capture_at",QDateTime::currentMSecsSinceEpoch());
      auto camera=view->getCamera();auto position=camera->getDerivedPosition();QJsonArray shown;for(int i=1;i<=6;i++)shown.append(q["joint_"+std::to_string(i)]);
      QFile report(root+"/artifacts/operator_scene_view.json");report.open(QIODevice::WriteOnly);
-     report.write(QJsonDocument(QJsonObject{{"pid",int(getpid())},{"joint_radians",shown},{"distance",view->subProp("Distance")->getValue().toDouble()},{"x",position.x},{"y",position.y},{"z",position.z},{"width",width},{"height",height},{"offscreen",!window.isVisible()},{"frame",double(sequence)}}).toJson());
+     report.write(QJsonDocument(QJsonObject{{"pid",int(getpid())},{"joint_radians",shown},{"distance",view->subProp("Distance")->getValue().toDouble()},{"x",position.x},{"y",position.y},{"z",position.z},{"width",width},{"height",height},{"offscreen",!window.isVisible()},{"frame",double(sequence)},{"target_visible",target_visible},{"target_base_transform_valid",base_valid}}).toJson());
 
    }
  });timer.start(33);
- int rc=app.exec();manager->stopUpdate();target_axes.reset();munmap(memory,capacity);::close(fd);state.reset();abstraction.reset();rclcpp::shutdown();return rc;
+ int rc=app.exec();manager->stopUpdate();munmap(memory,capacity);::close(fd);state.reset();abstraction.reset();rclcpp::shutdown();return rc;
 }

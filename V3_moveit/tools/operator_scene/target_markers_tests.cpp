@@ -23,5 +23,22 @@ int main() {
   data["active"]=false;assert(make(data,10.1).markers.size()==2);
   auto trail=data["trail"].toArray();auto second=trail[1].toObject();second["segment"]=2;trail[1]=second;data["trail"]=trail;
   assert(make(data,10.1).markers.size()==1);
+  data["source"]="/v3/hand_requested_target";data["active"]=true;
+  auto requested=data["target"].toObject();requested["position_m"]=QJsonArray{.6,.1,.3};data["target"]=requested;
+  bool sphere=false;
+  for(const auto& m:make(data,10.1).markers)if(m.type==Marker::SPHERE&&m.action==Marker::ADD){
+    sphere=true;assert(std::abs(m.pose.position.x-.6)<1e-9);assert(std::abs(m.pose.position.y-.1)<1e-9);
+  }
+  assert(sphere);
+  auto execution=data;execution["source"]="/v3/hand_target";
+  auto accepted=requested;accepted["position_m"]=QJsonArray{.4,.1,.3};execution["target"]=accepted;
+  data["execution"]=execution;
+  auto execution_count=[&](double now){int count=0;for(const auto& m:make(data,now).markers)
+    if(m.action==Marker::ADD&&m.id==8){++count;assert(std::abs(m.pose.position.x-.4)<1e-9);}return count;};
+  assert(execution_count(10.1)==1);
+  execution["active"]=false;data["execution"]=execution;assert(execution_count(10.1)==0);
+  execution["active"]=true;execution["session_started"]=9.;data["execution"]=execution;assert(execution_count(10.1)==0);
+  execution["session_started"]=10.;execution["updated"]=9.;data["execution"]=execution;assert(execution_count(10.1)==0);
+  data["source"]="/untrusted";assert(make(data,10.1).markers.size()==1);
   std::cout<<"PASS: target axes, quaternion rotation, base frame, age colour/alpha, expiry and clutch breaks\n";
 }

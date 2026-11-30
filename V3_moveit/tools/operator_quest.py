@@ -1,6 +1,7 @@
 """Maintain Quest USB forwarding and the local HTTPS relay; no robot access."""
 import argparse,fcntl,json,os,signal,ssl,subprocess,time,urllib.request
 from pathlib import Path
+from operator_quest_revision import service_revision
 ROOT=Path(__file__).resolve().parents[1]
 
 def run(args,timeout=12):
@@ -8,15 +9,60 @@ def run(args,timeout=12):
     if result.returncode:raise RuntimeError((result.stderr or result.stdout).strip() or '命令执行失败：'+args[0])
     return result.stdout
 
-def https_ready():
+def server_health():
     try:
         with urllib.request.urlopen('https://127.0.0.1:8443/xr/health',context=ssl._create_unverified_context(),timeout=2) as response:
             data=json.loads(response.read(4096))
-            return response.status==200 and data.get('service')=='v3-quest-workbench' and data.get('version')==1
-    except (OSError,ValueError):return False
+            if response.status==200 and data.get('service')=='v3-quest-workbench' and data.get('version')==1:return data
+    except (OSError,ValueError):pass
+    return {}
+
+def https_ready():
+    data=server_health()
+    return bool(data) and data.get('revision')==service_revision()
+
+def matching_server_pids():
+    """Only this user's Python relay for this exact workspace may be replaced."""
+    script=str(ROOT/'tools/operator_xr/server.py');result=[]
+    for entry in Path('/proc').iterdir():
+        if not entry.name.isdigit():continue
+        try:
+            if entry.stat().st_uid!=os.getuid():continue
+            argv=(entry/'cmdline').read_bytes().decode().rstrip('\0').split('\0')
+            if not argv or not Path(argv[0]).name.startswith('python'):continue
+            # No interpreter -c/-m program, shell wrapper or substring matches.
+            args=argv[1:]
+            while args and args[0] in ('-B','-u'):args=args[1:]
+            if args and args[0]==script and (entry/'cwd').resolve()==ROOT:result.append(int(entry.name))
+        except (OSError,UnicodeError):continue
+    return result
+
+def stop_outdated_server():
+    pids=matching_server_pids()
+    if len(pids)!=1:raise RuntimeError('Quest 网页服务需要更新，但无法唯一确认本工程的服务进程；请关闭原 Quest 网页服务后重试。')
+    pid=pids[0]
+    os.kill(pid,signal.SIGTERM)
+    deadline=time.monotonic()+5
+    while time.monotonic()<deadline:
+        if pid not in matching_server_pids():return
+        time.sleep(.1)
+    raise RuntimeError('旧 Quest 网页服务尚未退出，请关闭该服务后重试。')
 
 def ensure_server():
     if https_ready():return
+    lock=None
+    if server_health():
+        lock=(ROOT/'.cache/operator/control.lock').open('a')
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock.close();raise RuntimeError('Quest 网页服务代码已更新。请先停止当前遥操作，服务将在空闲时自动更新，然后刷新头显网页。')
+        try:stop_outdated_server()
+        except Exception:lock.close();raise
+    try:start_server()
+    finally:
+        if lock is not None:lock.close()
+
+def start_server():
     folder=ROOT/'.cache/quest-tls';folder.mkdir(parents=True,exist_ok=True)
     cert=folder/'localhost-usb-20261112.crt';key=folder/'localhost-usb-20261112.key'
     if not cert.exists() or not key.exists():

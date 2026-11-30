@@ -4,11 +4,8 @@ import argparse
 import json
 from pathlib import Path
 import socket
-import shutil
 import ssl
-import subprocess
 import sys
-import tempfile
 import xml.etree.ElementTree as ET
 import numpy as np
 from aiohttp.test_utils import TestServer
@@ -38,23 +35,26 @@ async def main(output):
     cases[1]['expected']=fk(model,cases[1]['q']).tolist()
     fixture=output/'browser_fk.json';fixture.write_text(json.dumps(cases))
     tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    with tempfile.TemporaryDirectory() as directory:
-        cert=Path(directory)/'localhost.crt';key=Path(directory)/'localhost.key'
-        subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1',
-                        '-subj','/CN=localhost','-keyout',str(key),'-out',str(cert)],check=True,
-                       stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        tls.load_cert_chain(cert,key)
+    tls.load_cert_chain(ROOT/'.cache/quest-tls/localhost-usb-20261112.crt',ROOT/'.cache/quest-tls/localhost-usb-20261112.key')
     try:
         server=TestServer(application(sockets[0].getsockname()[1],sockets[1].getsockname()[1]))
         await server.start_server(ssl=tls)
         async with server:
-            node=shutil.which('node')
-            if not node:raise RuntimeError('The optional browser check requires Node.js and Playwright.')
+            node=Path('/home/gq/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node')
             proc=await asyncio.create_subprocess_exec(str(node),str(ROOT/'tools/operator_xr/browser_check.cjs'),str(server.make_url('/')),str(output),str(fixture),cwd=ROOT)
             code=await proc.wait()
             if code:raise RuntimeError('Browser verification failed: '+str(code))
         assert len(packets[0])>=3,packets
-        assert packets[0]==packets[1],'Arm/hand fanout differ'
+        assert len(packets[0])==len(packets[1]),'Arm/hand fanout counts differ'
+        for arm,hand in zip(packets[0],packets[1]):
+            relay=hand.get('_hand_relay',{})
+            assert type(relay.get('session')) is int and relay['session']>0
+            assert type(relay.get('received_monotonic')) is float
+            assert arm.get('_quest_relay')==relay,'Arm/hand relay metadata differ'
+            assert '_hand_relay' not in arm and '_quest_relay' not in hand
+            arm_input={key:value for key,value in arm.items() if key!='_quest_relay'}
+            hand_input={key:value for key,value in hand.items() if key!='_hand_relay'}
+            assert arm_input==hand_input,'Arm/hand operation payloads differ'
         assert packets[0][0]['right']['grip']==0 and any(p['right']['grip']==1 for p in packets[0])
         assert any(p['right']['thumbstick_click'] for p in packets[0])
         assert any(not p['right']['pose_valid'] for p in packets[0])

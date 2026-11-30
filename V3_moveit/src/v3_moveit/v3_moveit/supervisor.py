@@ -1,4 +1,4 @@
-"""协调 Servo 和 OMPL；只有本节点能把轨迹交给 arm_controller。
+"""Servo/动作命令仲裁基类；公开入口使用 planning_supervisor 的阶段 3 准入。
 
 正常时连续跟随。接近障碍且手柄目标稳定后，先停稳，再异步规划绕行。
 目标或场景变化使旧规划结果失效，并取消正在执行的轨迹。规划过程不会占用 JAKA 的发送线程。
@@ -151,13 +151,15 @@ class SceneEnvironment:
 class Supervisor(Node):
     def __init__(self):
         super().__init__('v3_supervisor')
-        self.declare_parameter('auto_replan',True)
+        self.declare_parameter('auto_replan',False)
         self.declare_parameter('planning_time',.3)
         self.declare_parameter('mode','fake')
         self.epoch=Epoch(); self.mode='BOOT'; self.goal=None;self.reference_goal=None
         self.goal_at=-float('inf');self.stable_at=time.monotonic();self.input_at=-float('inf')
         self.joint_at=-float('inf');self.scene_at=-float('inf');self.servo_at=-float('inf');self.trajectory_at=-float('inf')
         self.held=False;self.input_seen=False;self.scene_ready=False;self.code=-1;self.q=None;self.v=None
+        self.planning_handoff=False
+        self.resume_service_at=None;self.input_servo_ready_at=-float('inf')
         self.quiet_since=None;self.brake_started=0.;self.have_moved=False
         self.command_q=None;self.command_at=-float('inf');self.command_stamp_ns=None
         self.command_quiet_since=None;self.command_quiet_q=None;self.plan_start_command=None
@@ -203,9 +205,15 @@ class Supervisor(Node):
         try:d=json.loads(msg.data)
         except ValueError:return
         now=time.monotonic();previous=self.held
-        self.held=d.get('held') is True and d.get('age_s',999)<=.08 and not d.get('software_stop',False)
+        age=d.get('age_s')
+        fresh=type(age) in (int,float) and 0<=age<=.08
+        self.held=d.get('held') is True and fresh and not d.get('software_stop',False)
         self.input_at=now
-        self.input_seen |= d.get('age_s',999)<=.08
+        ready_stamp=d.get('servo_ready_at')
+        self.input_servo_ready_at=(ready_stamp if d.get('servo_ready') is True
+            and type(ready_stamp) in (int,float) and np.isfinite(ready_stamp)
+            and 0<=now-ready_stamp<.08 else -float('inf'))
+        self.input_seen |= fresh
         if previous and not self.held:
             self.epoch.invalidate();self.cancel('grip released or input invalid')
 
@@ -299,6 +307,7 @@ class Supervisor(Node):
         self.out.publish(msg)
 
     def cancel(self,reason):
+        self.planning_handoff=False
         if self.mode in ('BOOT','FAULT','IDLE'):return
         self.get_logger().info(reason)
         self.epoch.invalidate()
@@ -315,17 +324,19 @@ class Supervisor(Node):
         if self.execute_future is not None or self.execute_result_future is not None:return
         if self.mode!='RESUMING':
             self.mode='RESUMING';self.resume_started=time.monotonic();self.service_future=None
+            self.resume_service_at=None;self.input_servo_ready_at=-float('inf')
         self.start_resume_if_ready()
 
     def start_resume_if_ready(self):
         # The action result confirms the terminal command was emitted, not that
         # command and physical feedback have both remained stationary for 80 ms.
-        if self.mode!='RESUMING' or self.service_future is not None:return
+        if self.mode!='RESUMING' or self.service_future is not None or self.resume_service_at is not None:return
         if not self.command_ready() or not self.physical_stopped() or not self.pause.service_is_ready():return
         try:self.service_future=self.pause.call_async(SetBool.Request(data=False))
         except Exception as exc:self.fault(f'Servo resume request failed: {exc}')
 
     def begin_plan(self):
+        if not self.get_parameter('auto_replan').value:return
         if self.mode=='FAULT' or self.plan_future is not None:return
         if not self.command_ready() or not self.physical_stopped():return
         if self.execute_future is not None or self.execute_result_future is not None:return
@@ -334,6 +345,16 @@ class Supervisor(Node):
         self.plan_start_command=self.command_q.copy()
         self.mode='PAUSING';self.service_future=self.pause.call_async(SetBool.Request(data=True))
         self.last_replan=time.monotonic()
+
+    def can_auto_plan(self):
+        return bool(self.get_parameter('auto_replan').value)
+
+    def should_plan_after_stop(self):
+        return self.can_auto_plan()
+
+    def request_planning_stop(self):
+        self.planning_handoff=True
+        self.mode='BRAKING';self.brake_started=time.monotonic()
 
     def send_plan(self):
         if self.mode=='FAULT':return
@@ -429,6 +450,7 @@ class Supervisor(Node):
 
     def fault(self,reason):
         # Revoke the hardware lease before any fallible action/service operation.
+        self.planning_handoff=False
         self.mode='FAULT';self.epoch.invalidate();self.lease.publish(Bool(data=False))
         self.get_logger().error(reason)
         if self.execute_handle is not None:
@@ -445,7 +467,10 @@ class Supervisor(Node):
             if self.service_future is not None and self.service_future.done():
                 if not self.service_future.result().success:self.fault('Servo POSE mode rejected');return
                 if healthy:self.mode='IDLE';self.service_future=None
-        elif self.mode!='FAULT' and not healthy:self.fault('scene or joint feedback expired')
+        elif self.mode!='FAULT' and not healthy:
+            self.fault('scene or joint feedback expired: '
+                       f'scene_ready={self.scene_ready}, scene_age_ms={(now-self.scene_at)*1000:.3f}, '
+                       f'joint_receipt_age_ms={(now-self.joint_at)*1000:.3f}')
         if self.held and (now-self.input_at>.08 or now-self.goal_at>.08):
             self.held=False;self.epoch.invalidate();self.cancel('input expired')
         if self.mode=='IDLE' and self.held and self.goal is not None:
@@ -453,11 +478,13 @@ class Supervisor(Node):
         if self.mode=='FOLLOW':
             if now-self.servo_at>.08:self.fault('Servo heartbeat expired')
             elif self.code==-1:self.fault('Servo rejected the current command')
-            elif (self.code in (4,5) and self.get_parameter('auto_replan').value
+            elif (self.code in (4,5) and self.can_auto_plan()
                   and now-self.stable_at>.25 and now-self.last_replan>1.):
-                self.mode='BRAKING';self.brake_started=now
-        if self.mode=='BRAKING' and quiet and now-self.brake_started>.12:
-            if self.held and now-self.stable_at>.25:self.begin_plan()
+                # 仅此处是为自动规划主动停车；失鲜、松手和保护取消不能复用此标志。
+                self.request_planning_stop()
+        if (self.mode=='BRAKING' and quiet and now-self.brake_started>.12 and
+                self.command_ready() and self.physical_stopped()):
+            if self.held and self.should_plan_after_stop() and now-self.stable_at>.25:self.begin_plan()
             elif not self.held:self.mode='IDLE'
             else:self.mode='FOLLOW'
         if self.mode=='RESUMING':
@@ -469,28 +496,30 @@ class Supervisor(Node):
             if self.mode=='PAUSING':
                 if self.epoch.accepts(self.ticket,self.q,self.held):self.send_plan()
                 else:self.resume()
-            else:self.mode='IDLE'
+            else:
+                # 服务成功只表示 Servo 接受恢复；桥接器可能还没收到 ready。
+                # 继续发布 RESUMING，让已有握持等待它自己的新鲜就绪回执。
+                # 下方比较 Servo 产生时间，而非回执接收时间，拒绝排队旧消息。
+                self.resume_service_at=now
+        if (self.mode=='RESUMING' and self.resume_service_at is not None and
+                self.input_servo_ready_at>self.resume_service_at and
+                0<=now-self.input_servo_ready_at<.08):
+            self.mode='IDLE';self.resume_service_at=None
         if (self.mode=='CANCELING' and self.execute_future is None and self.execute_result_future is None
                 and (self.cancel_pending is None or self.cancel_pending.done())
                 and (self.service_future is None or self.service_future.done()) and quiet):
             self.cancel_pending=None;self.resume()
         if self.mode in ('BRAKING','CANCELING') and now-self.brake_started>1.5:self.fault('controlled stop not confirmed')
+        if self.mode=='IDLE':self.planning_handoff=False
         # 空闲时保持当前静止关节；输入中断后先完成有界制动，不能无限执行旧计划。
         self.lease.publish(Bool(data=healthy and self.input_seen and self.mode not in ('BOOT','FAULT')))
         self.state.publish(String(data=json.dumps(dict(mode=self.mode,servo_code=self.code,held=self.held,
+            planning_handoff=self.planning_handoff,planning_interface_enabled=getattr(self,"interface_enabled",False),
+            scene_revision=self.scene_version,
             feedback_age_ms=(now-self.joint_at)*1000,scene_ready=self.scene_ready,auto_replan=self.get_parameter('auto_replan').value))))
 
 
 def main():
-    rclpy.init();node=Supervisor()
-    try:rclpy.spin(node)
-    except (KeyboardInterrupt, ExternalShutdownException):pass
-    except RuntimeError as exc:
-        # Jazzy may invalidate a subscription handle while its default SIGINT
-        # handler shuts down the context. Only this exact conversion race after
-        # context shutdown is a cleanup condition; live/runtime errors propagate.
-        if node.context.ok() or str(exc) != "Unable to convert call argument '0' to Python object (#define PYBIND11_DETAILED_ERROR_MESSAGES or compile in debug mode for details)":
-            raise
-    finally:
-        if node.context.ok():node.lease.publish(Bool(data=False))
-        node.destroy_node();rclpy.try_shutdown()
+    # All public entry points use the Stage 3 preflight/identity gates.
+    from .planning_supervisor import main as run
+    run()

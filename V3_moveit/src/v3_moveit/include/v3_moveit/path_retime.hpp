@@ -1,4 +1,5 @@
 #pragma once
+#include "v3_moveit/curve_knots.hpp"
 #include <ruckig/ruckig.hpp>
 #include <algorithm>
 #include <chrono>
@@ -85,15 +86,28 @@ inline RetimedPath retime_path(const std::vector<PathVector>& path,const PathLim
   std::int64_t offset_ns=0;
   for(std::size_t segment=0;segment+1<result.vertices.size();++segment) {
     budget();
-    ruckig::InputParameter<ruckig::DynamicDOFs> input(dofs);
-    input.current_position=result.vertices[segment];input.target_position=result.vertices[segment+1];
-    input.current_velocity=zero;input.current_acceleration=zero;
-    input.target_velocity=zero;input.target_acceleration=zero;
-    input.max_velocity=limits.velocity;input.max_acceleration=limits.acceleration;input.max_jerk=limits.jerk;
-    input.synchronization=ruckig::Synchronization::Phase;
+    // Parameterize each straight joint-space segment with one scalar s.
+    // Ruckig's multi-axis Phase synchronization may fall back to independent
+    // timing for near-zero joint displacements; that changes the OMPL path.
+    // q=q0+s*(q1-q0) enforces the geometry by construction while native Ruckig
+    // still owns the time law and v/a/j. Every retained corner stays at rest.
+    const auto& start=result.vertices[segment];const auto& finish=result.vertices[segment+1];
+    PathVector direction(dofs);
+    ruckig::InputParameter<1> input;
+    input.current_position={0.};input.target_position={1.};
+    input.current_velocity={0.};input.current_acceleration={0.};
+    input.target_velocity={0.};input.target_acceleration={0.};
+    double vmax=INFINITY,amax=INFINITY,jmax=INFINITY;
+    for(std::size_t i=0;i<dofs;++i) {
+      direction[i]=finish[i]-start[i];const double span=std::abs(direction[i]);
+      if(span>0.){vmax=std::min(vmax,limits.velocity[i]/span);
+        amax=std::min(amax,limits.acceleration[i]/span);jmax=std::min(jmax,limits.jerk[i]/span);}
+    }
+    if(!std::isfinite(vmax)||!std::isfinite(amax)||!std::isfinite(jmax))
+      throw std::runtime_error("invalid scalar path limits");
+    input.max_velocity={vmax};input.max_acceleration={amax};input.max_jerk={jmax};
     input.duration_discretization=ruckig::DurationDiscretization::Discrete;
-    ruckig::Ruckig<ruckig::DynamicDOFs> generator(dofs,options.sample_period);
-    ruckig::Trajectory<ruckig::DynamicDOFs> trajectory(dofs);
+    ruckig::Ruckig<1> generator(options.sample_period);ruckig::Trajectory<1> trajectory;
     const auto status=generator.calculate(input,trajectory);
     if(status!=ruckig::Result::Working && status!=ruckig::Result::Finished)
       throw std::runtime_error("Ruckig path retiming failed");
@@ -114,39 +128,34 @@ inline RetimedPath retime_path(const std::vector<PathVector>& path,const PathLim
       for(double switch_time:profile.t_sum)
         if(switch_time>0. && switch_time<duration)times.push_back(std::llround(switch_time*1e9));
     }
-    std::sort(times.begin(),times.end());times.erase(std::unique(times.begin(),times.end()),times.end());
+    times=resolve_jtc_knots(std::move(times),duration_ns);
     if(result.samples.size()+times.size()-1>options.max_samples)throw std::runtime_error("path sample budget exceeded");
     auto sample=[&](double time) {
       PathSample point{offset_ns*1e-9+time,PathVector(dofs),PathVector(dofs),PathVector(dofs),segment};
-      trajectory.at_time(time,point.position,point.velocity,point.acceleration);
-      if(!on_line_segment(point.position,input.current_position,input.target_position,options.path_tolerance))
-        throw std::runtime_error("Ruckig phase fallback left geometric segment");
-      std::size_t pivot=0;
-      for(std::size_t i=1;i<dofs;++i)
-        if(std::abs(input.target_position[i]-input.current_position[i])>std::abs(input.target_position[pivot]-input.current_position[pivot]))pivot=i;
-      const double direction=input.target_position[pivot]-input.current_position[pivot];
+      std::array<double,1> phase,velocity,acceleration;
+      trajectory.at_time(time,phase,velocity,acceleration);
       for(std::size_t i=0;i<dofs;++i) {
-        const double ratio=(input.target_position[i]-input.current_position[i])/direction;
-        if(std::abs(point.velocity[i]-ratio*point.velocity[pivot])>1e-9 ||
-           std::abs(point.acceleration[i]-ratio*point.acceleration[pivot])>1e-9)
-          throw std::runtime_error("Ruckig phase derivatives left geometric segment");
+        point.position[i]=start[i]+direction[i]*phase[0];
+        point.velocity[i]=direction[i]*velocity[0];point.acceleration[i]=direction[i]*acceleration[0];
         if(!std::isfinite(point.position[i]) || !std::isfinite(point.velocity[i]) || !std::isfinite(point.acceleration[i]) ||
            std::abs(point.velocity[i])>limits.velocity[i]+1e-9 || std::abs(point.acceleration[i])>limits.acceleration[i]+1e-9)
           throw std::runtime_error("invalid Ruckig sampled state");
       }
+      if(!on_line_segment(point.position,start,finish,options.path_tolerance))
+        throw std::runtime_error("scalar Ruckig left geometric segment");
       return point;
     };
     for(std::size_t i=1;i<times.size();++i) {
       budget();
-      // Midpoints also detect non-phase fallback between profile switches.
+      // Check represented segment interiors as well as the outgoing knots.
       sample((times[i-1]+times[i])*.5e-9);
       auto point=sample(times[i]*1e-9);
       point.time=(offset_ns+times[i])*1e-9;
       if(i+1==times.size()) {
-        if(path_distance(point.position,input.target_position)>options.path_tolerance ||
+        if(path_distance(point.position,finish)>options.path_tolerance ||
            path_distance(point.velocity,zero)>1e-9 || path_distance(point.acceleration,zero)>1e-9)
           throw std::runtime_error("Ruckig did not reach stationary corner");
-        point.position=input.target_position;point.velocity=zero;point.acceleration=zero;
+        point.position=finish;point.velocity=zero;point.acceleration=zero;
       }
       result.samples.push_back(std::move(point));
     }

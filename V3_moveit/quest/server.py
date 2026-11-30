@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import socket
 import ssl
+import time
 from aiohttp import web
 
 
@@ -18,19 +19,33 @@ def application(port=5006, hand_port=5008):
     async def receive(request):
         if app['active'] is not None:return web.Response(status=409,text='已有手柄连接')
         ws=web.WebSocketResponse(max_msg_size=8192,heartbeat=2)
-        await ws.prepare(request);app['active']=ws
+        # 先占位再 await，避免两个并发握手都通过上面的独占检查。
+        app['active']=ws
+        # 网页刷新会把 sequence 和网页时钟归零。由本机转发服务标记本次
+        # 连接，两路接收端才能区分“新网页”和“旧数据重放”。客户端无权指定。
+        input_session = time.monotonic_ns()
         try:
+            await ws.prepare(request)
             async for message in ws:
                 if message.type!=web.WSMsgType.TEXT:break
                 packet=json.loads(message.data)
                 if not isinstance(packet,dict) or packet.get('source')!='quest-webxr':break
-                udp.sendto(message.data.encode('utf8'),('127.0.0.1',port))
-                # Independent hand subscriber; arm sessions keep exclusive use of 5006.
+                # 操作字段原样保留。连接标识和本机接收时刻只能由此服务
+                # 生成，先移除客户端同名字段，防止假冒旧/新连接或刷新时效。
+                packet.pop('_quest_relay', None)
+                packet.pop('_hand_relay', None)
+                relay = dict(session=input_session, received_monotonic=time.monotonic())
+                arm_packet = dict(packet, _quest_relay=relay)
+                udp.sendto(json.dumps(arm_packet).encode('utf8'),('127.0.0.1',port))
+                # 独立的手指通道保留自己的元数据字段；Qt 排队的旧包不能
+                # 被误认为刚到的新指令，两路观察到的是同一份原始输入。
                 if hand_port is not None:
-                    udp.sendto(message.data.encode('utf8'),('127.0.0.1',hand_port))
+                    hand_packet = dict(packet, _hand_relay=relay)
+                    udp.sendto(json.dumps(hand_packet).encode('utf8'),('127.0.0.1',hand_port))
         except (ValueError,OSError):pass
         finally:
-            app['active']=None;await ws.close()
+            if app['active'] is ws:app['active']=None
+            if ws.prepared:await ws.close()
         return ws
     app.router.add_get('/',index);app.router.add_get('/input-view.js',input_view);app.router.add_get('/input',receive)
     return app

@@ -35,19 +35,31 @@ JOINTS = [f'joint_{i}' for i in range(1, 7)]
 MONOTONIC = 100.0
 
 
+class PlanningHandoffTests(unittest.TestCase):
+    def test_only_stable_automatic_plan_announces_handoff(self):
+        for auto,code,stable,expected in ((True,4,1.,True),(True,0,1.,False),
+                                         (False,4,1.,False),(True,4,.1,False)):
+            node=supervisor_harness();node.mode='FOLLOW';node.code=code
+            node.stable_at=MONOTONIC-stable
+            node.get_parameter=Mock(return_value=SimpleNamespace(value=auto))
+            node.tick()
+            self.assertEqual(node.planning_handoff,expected)
+            message=json.loads(node.state.publish.call_args.args[0].data)
+            self.assertEqual(message['planning_handoff'],expected)
+
+    def test_cancel_fault_and_idle_clear_planning_handoff(self):
+        for event in ('cancel','fault','tick'):
+            node=supervisor_harness();node.planning_handoff=True
+            if event=='tick':node.mode='IDLE';node.held=False;node.tick()
+            else:getattr(node,event)('test interruption')
+            self.assertFalse(node.planning_handoff,event)
+
+
 class ShutdownTests(unittest.TestCase):
-    def test_conversion_error_only_suppressed_after_context_shutdown(self):
+    def test_public_entry_uses_stage3_admission(self):
         from v3_moveit import supervisor as module
-        expected="Unable to convert call argument '0' to Python object (#define PYBIND11_DETAILED_ERROR_MESSAGES or compile in debug mode for details)"
-        for context_ok,error,raises in [(False,expected,False),(True,expected,True),(False,'different runtime failure',True),(True,'different runtime failure',True)]:
-            with self.subTest(context_ok=context_ok,error=error):
-                node=Mock();node.context.ok.return_value=context_ok
-                with patch.object(module,'Supervisor',return_value=node),patch.object(module.rclpy,'init'),patch.object(module.rclpy,'try_shutdown'),patch.object(module.rclpy,'spin',side_effect=RuntimeError(error)):
-                    if raises:
-                        with self.assertRaises(RuntimeError):module.main()
-                    else:module.main()
-                node.destroy_node.assert_called_once()
-                self.assertEqual(node.lease.publish.call_count,1 if context_ok else 0)
+        with patch('v3_moveit.planning_supervisor.main') as run:
+            module.main();run.assert_called_once_with()
 
 
 def setUpModule():
@@ -74,7 +86,7 @@ def supervisor_harness():
     goal.pose.orientation.w = 1.0
     now = SimpleNamespace(nanoseconds=42_000_000_000, to_msg=lambda: Time(sec=42))
     node = SimpleNamespace(
-        mode='BRAKING', epoch=Epoch(), q=np.zeros(6), v=np.zeros(6), held=True,
+        mode='BRAKING', epoch=Epoch(), q=np.zeros(6), v=np.zeros(6), held=True,planning_handoff=False,
         goal=goal, reference_goal=copy.deepcopy(goal), plan_goal=copy.deepcopy(goal),
         goal_at=MONOTONIC, stable_at=MONOTONIC, input_at=MONOTONIC, input_seen=True,
         scene_at=MONOTONIC, joint_at=MONOTONIC, servo_at=MONOTONIC,
@@ -84,6 +96,7 @@ def supervisor_harness():
         plan_future=None, execute_handle=None, cancel_pending=None,
         execute_future=None, execute_result_future=None,
         service_future=None, brake_started=0.0, resume_started=MONOTONIC, last_replan=-float('inf'),
+        resume_service_at=None,input_servo_ready_at=-float('inf'),
         scene_environment=SceneEnvironment(), scene_version='', plan=Mock(spec=['service_is_ready', 'call_async']),
         execute=Mock(spec=['server_is_ready', 'send_goal_async']),
         pause=Mock(spec=['service_is_ready', 'call_async']),
@@ -99,7 +112,8 @@ def supervisor_harness():
     node.ticket = node.epoch.ticket(node.q)
     for name in ('input', 'hand', 'scene', 'scene_update', 'cancel', 'resume', 'begin_plan',
                  'send_plan', 'planned', 'executed', 'controller_fault', 'fault', 'tick',
-                 'command_state', 'command_ready', 'physical_stopped', 'start_resume_if_ready'):
+                 'command_state', 'command_ready', 'physical_stopped', 'start_resume_if_ready',
+                 'can_auto_plan', 'should_plan_after_stop', 'request_planning_stop'):
         setattr(node, name, MethodType(getattr(Supervisor, name), node))
     return node
 
@@ -136,6 +150,21 @@ def tick_now(node):
 
 
 class SupervisorCommandStartTests(unittest.TestCase):
+    def test_regrip_after_release_never_plans_with_auto_replan_disabled(self):
+        node=supervisor_harness()
+        node.get_parameter=Mock(return_value=SimpleNamespace(value=False))
+        node.mode='BRAKING';node.stable_at=MONOTONIC-1.;node.brake_started=MONOTONIC-.3
+        tick_now(node)
+        self.assertEqual(node.mode,'FOLLOW')
+        node.pause.call_async.assert_not_called();node.plan.call_async.assert_not_called()
+
+    def test_braking_waits_for_commanded_rest_even_if_feedback_is_quiet(self):
+        node=supervisor_harness();node.get_parameter=Mock(return_value=SimpleNamespace(value=False))
+        node.mode='BRAKING';node.stable_at=MONOTONIC-1.;node.brake_started=MONOTONIC-.3
+        node.command_quiet_since=None
+        tick_now(node)
+        self.assertEqual(node.mode,'BRAKING');node.pose_pub.publish.assert_not_called()
+
     @staticmethod
     def state(stamp_ns=42_000_000_000, q=None):
         msg=JointTrajectoryControllerState();msg.joint_names=list(JOINTS)
@@ -287,6 +316,28 @@ class SupervisorResumeTests(unittest.TestCase):
         node.resume_started=MONOTONIC-1.501;tick_now(node)
         self.assertEqual(node.mode,'FAULT');node.pause.call_async.assert_not_called()
         self.assertFalse(node.lease.publish.call_args.args[0].data)
+
+    def test_resume_rejects_old_false_or_expired_bridge_ready_receipts(self):
+        for ready_at in (MONOTONIC-.01,MONOTONIC-.081,-float('inf')):
+            node=supervisor_harness();node.mode='RESUMING'
+            node.planning_handoff=True;node.resume_service_at=MONOTONIC-.005
+            node.input_servo_ready_at=ready_at
+            tick_now(node)
+            self.assertEqual(node.mode,'RESUMING')
+            self.assertTrue(node.planning_handoff)
+            node.pause.call_async.assert_not_called()
+        node.resume_started=MONOTONIC-1.501;tick_now(node)
+        self.assertEqual(node.mode,'FAULT')
+        self.assertFalse(node.planning_handoff)
+
+    def test_delayed_ready_receipt_does_not_relabel_its_generation_time(self):
+        for stamp in (None,MONOTONIC-.02,MONOTONIC+.01,MONOTONIC-.081):
+            node=supervisor_harness();node.mode='RESUMING';node.planning_handoff=True
+            node.resume_service_at=MONOTONIC-.01
+            node.input(String(data=json.dumps(dict(held=True,age_s=0.,servo_ready=True,servo_ready_at=stamp))))
+            tick_now(node)
+            self.assertEqual(node.mode,'RESUMING',stamp)
+            self.assertTrue(node.planning_handoff)
 
     def test_resume_exception_revokes_lease(self):
         node=supervisor_harness();node.pause.call_async.side_effect=RuntimeError('service unavailable')

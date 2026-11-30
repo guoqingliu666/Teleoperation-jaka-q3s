@@ -9,7 +9,11 @@
 
 namespace v3_moveit {
 class PathRuckigRetiming : public planning_interface::PlanningResponseAdapter {
+  Guard stop_guard_;
 public:
+  void initialize(const rclcpp::Node::SharedPtr& node,const std::string&) override {
+    stop_guard_.set_follow_speed(node->get_parameter_or<int64_t>("follow_tcp_mm_s",Guard::baseline_tcp_mm_s));
+  }
   std::string getDescription() const override {return "Path-preserving sampled Ruckig retiming";}
   void adapt(const planning_scene::PlanningSceneConstPtr& scene,
              const planning_interface::MotionPlanRequest& request,
@@ -60,9 +64,8 @@ public:
       kinematic_constraints::KinematicConstraintSet constraints(old.getRobotModel());
       if(!constraints.add(request.path_constraints,scene->getTransforms()))
         throw std::runtime_error("could not configure cancellation path constraints");
-      const Guard guard;
       JointStopProfile::Joints stop_v,stop_a,stop_j;
-      stop_v.fill(guard.max_velocity);stop_a.fill(guard.max_acceleration);stop_j.fill(guard.max_jerk);
+      stop_v.fill(stop_guard_.max_velocity);stop_a.fill(stop_guard_.max_acceleration);stop_j.fill(stop_guard_.max_jerk);
       auto probe=old.getFirstWayPoint();
       std::size_t collision_checks=0,stop_starts=0;
       std::int64_t next_tick=0;
@@ -84,9 +87,7 @@ public:
               stop.lower_position()[i]<bound.min_position_||stop.upper_position()[i]>bound.max_position_))
             throw std::runtime_error("cancellation position envelope exceeds joint bounds");
         }
-        // This is a DISCRETE model check, not continuous collision detection or
-        // a claim about physical stopping distance. At the fixed Guard v limit,
-        // 8 ms spans at most 0.001397 rad per joint (< 0.002 rad).
+        // This is a discrete model check at the trajectory knots and stop samples.
         // The schedule additionally includes exact terminal, profile switches
         // and position extrema; the actual controller uses the same stop class.
         for(double time:stop.validation_times()) {
