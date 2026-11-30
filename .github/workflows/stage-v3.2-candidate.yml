@@ -1,0 +1,68 @@
+name: Preserve V3.2 candidate without publishing
+on:
+  push:
+    branches: [release/v3.2-46332855450]
+    paths: [.github/workflows/stage-v3.2-candidate.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Require candidate branch and draft
+        run: |
+          test "$GITHUB_REF_NAME" = release/v3.2-46332855450
+          test "$(gh release view V3.2 --json isDraft --jq .isDraft)" = true
+          mkdir -p V3_moveit/reference/release_validation/ci7
+          gh run download 46332855450 --name V3.2-validation-46332855450 --dir V3_moveit/reference/release_validation/ci7
+          gh api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/141566437978/logs" > V3_moveit/reference/release_validation/ci_failure_46332855450.log
+      - name: Record the blocking result without claiming qualification
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path('V3_moveit')
+          text='''
+          ## 当前发布状态：候选已上传，正式发布阻塞
+
+          [第 7 次发布复验](https://github.com/guoqingliu666/Teleoperation-jaka-q3s/actions/runs/46332855450) 完成了全新 Ubuntu 依赖安装、完整构建、控制器激活与取消检查。GUI 收到 fake 关节反馈、显示内嵌三维画布，停止后 worker 返回 0，无清理警告，退出竞争修复得到验证。
+          连续 ROS 跟随仍失败：scene_ready=True、场景年龄 221.545 ms，关节反馈接收年龄 25.891 ms 超过既有 24 ms 边界，Supervisor 锁存 FAULT。未增加阈值，未将此次停机计为正常完成。控制器取消用例 759 次写入、0 次 Guard 拒绝，周期 7.958611–8.037904 ms；它不能替代连续跟随验收。
+          因此本版本保持 GitHub draft，未创建正式 V3.2 tag、未更新 main 或 latest。当前源码、依赖输入、文档、SHA-256 清单及失败原始记录作为可复核候选保存。包可安装及启动 fake 工作台，但尚不能承诺连续遥操作验收通过。
+          下一步是在具备正常 ROS 网络权限和所需调度条件的 Ubuntu 主机，保持相同源码及保护阈值运行 `bash tools/verify_ros.sh --servo-only`，核实关节反馈时序并处理瓶颈；随后重新执行发布检查。当前代理本机因 getifaddrs/socket Operation not permitted 无法完成此 ROS 复验，已有尝试保留。无真实 Quest、JAKA S5 或 DH116 验收。
+          证据：`reference/release_validation/ci7/`、`reference/release_validation/ci_failure_46332855450.log`。GUI 与构建通过不代表完整 ROS 集成通过。
+          '''
+          text='\n'+'\n'.join(line.strip() for line in text.splitlines()).strip()+'\n'
+          p=root/'docs/V3.2-validation.md';p.write_text(p.read_text()+text)
+          p=root/'docs/V3.2-release-notes.md'
+          p.write_text('# V3.2 发布候选：连续跟随验证未通过\n\n本版本保持草稿。全新安装、构建和 GUI fake 反馈/退出通过；连续 ROS 跟随因关节反馈 25.891 ms 超过既有 24 ms 时效边界而停车，正式发布阻塞。未放宽保护，未进行实机测试。\n\n候选源码：[release/v3.2-46332855450](https://github.com/guoqingliu666/Teleoperation-jaka-q3s/tree/release/v3.2-46332855450/V3_moveit)。详细结果：[发布复验](https://github.com/guoqingliu666/Teleoperation-jaka-q3s/actions/runs/46332855450)。以下为候选包使用说明。\n\n'+p.read_text())
+          p=root/'README.md';p.write_text('> V3.2 发布候选，连续跟随验证尚未通过；当前保持草稿。见 [验证记录](docs/V3.2-validation.md)。\n\n'+p.read_text())
+          PY
+      - name: Package exact candidate and verify every file hash
+        run: |
+          python3 -B V3_moveit/tools/package_release.py --output V3_moveit/artifacts/release-candidate/dist
+          cp V3_moveit/artifacts/release-candidate/dist/release_manifest.json V3_moveit/release_manifest.json
+          python3 -B V3_moveit/tools/check_distribution.py --verify-manifest
+          mkdir -p V3_moveit/.tmp/candidate-extract
+          tar -xzf V3_moveit/artifacts/release-candidate/dist/V3.2-ubuntu24.04-amd64.tar.gz -C V3_moveit/.tmp/candidate-extract
+          python3 -B V3_moveit/.tmp/candidate-extract/V3_moveit/tools/check_distribution.py --verify-manifest
+          tar -czf V3_moveit/artifacts/release-candidate/dist/V3.2-validation.tar.gz -C V3_moveit reference/release_validation docs/V3.2-validation.md
+          cd V3_moveit/artifacts/release-candidate/dist
+          sha256sum V3.2-validation.tar.gz >> SHA256SUMS
+      - name: Save on the candidate branch and attach only to draft
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f V3_moveit/docs/V3.2-validation.md V3_moveit/docs/V3.2-release-notes.md V3_moveit/README.md V3_moveit/release_manifest.json V3_moveit/reference/release_validation
+          git commit -m 'Preserve V3.2 candidate and explicit unresolved ROS feedback timing evidence'
+          git push origin HEAD:refs/heads/release/v3.2-46332855450
+          test "$(gh release view V3.2 --json isDraft --jq .isDraft)" = true
+          gh release upload V3.2 V3_moveit/artifacts/release-candidate/dist/* --clobber
+          gh release edit V3.2 --draft=true --target "$(git rev-parse HEAD)" --title 'V3.2 发布候选（连续跟随验证未通过）' --notes-file V3_moveit/docs/V3.2-release-notes.md
+          gh release view V3.2 --json isDraft,assets,url --jq '{isDraft, url, assets: [.assets[] | {name, size, state}]}'
