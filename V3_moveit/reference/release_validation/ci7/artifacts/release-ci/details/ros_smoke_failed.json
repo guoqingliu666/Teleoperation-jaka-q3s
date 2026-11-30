@@ -1,0 +1,88 @@
+{
+  "passed": false,
+  "hardware_backend": "v3_moveit/GuardedGenericSystem",
+  "robot_connections": 0,
+  "robot_commands": 0,
+  "isolated_input_port": 42395,
+  "fake_velocity_tracking": false,
+  "velocity_tracking": true,
+  "self_collision_proximity_threshold_m": 0.02,
+  "tested_scope": [
+    "servo_motion",
+    "input_loss_stop",
+    "collision_response",
+    "strict_final_write_guard"
+  ],
+  "physical_acceptance": false,
+  "released_ready_checkpoint": true,
+  "supervisor_mode_message_counts": {
+    "BOOT": 502,
+    "IDLE": 50,
+    "FOLLOW": 128,
+    "FAULT": 1
+  },
+  "supervisor_mode_history": [
+    {
+      "mode": "BOOT",
+      "host_monotonic_s": 796.653795329
+    },
+    {
+      "mode": "IDLE",
+      "host_monotonic_s": 800.668267156
+    },
+    {
+      "mode": "FOLLOW",
+      "host_monotonic_s": 801.069178101
+    },
+    {
+      "mode": "FAULT",
+      "host_monotonic_s": 802.139221346
+    }
+  ],
+  "last_input_state": {
+    "held": false,
+    "reason": "WAIT_ROBOT_READY",
+    "age_s": 0.00028550199999699544,
+    "sequence": 1260,
+    "software_stop": false,
+    "servo_ready": true,
+    "servo_ready_at": 802.1296
+  },
+  "servo_handoff_capture": {
+    "path": "/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/artifacts/servo_handoff_capture.jsonl",
+    "frames": 1021,
+    "topic_counts": {
+      "/arm_controller/controller_state": 583,
+      "/v3/servo_trajectory": 257,
+      "/arm_controller/joint_trajectory": 181
+    },
+    "overflow_frames": 0,
+    "complete": true
+  },
+  "planning_execution_coverage": {
+    "covered": false,
+    "passed": null,
+    "retiming_adapter_successful_calls": 0,
+    "retiming_adapter_rejections": 0,
+    "planning_messages": 0,
+    "executing_messages": 0,
+    "execution_entries": 0,
+    "action_cancel_stop_verified": false,
+    "note": "Observed modes and adapter calls only; successful plan execution/cancel requires its separate integration test."
+  },
+  "final_write_guard": {
+    "passed": true,
+    "path": "/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/artifacts/guarded_smoke_output.jsonl",
+    "strict": true,
+    "sessions": 1,
+    "writes": 1046,
+    "accepted_writes": 586,
+    "startup_writes": 460,
+    "rejections": 0,
+    "session_end_seen": true,
+    "minimum_period_s": 0.00798437,
+    "maximum_period_s": 0.008013454,
+    "physical_acceptance": false
+  },
+  "failure": "Supervisor latched FAULT; inspect ROS log"
+}

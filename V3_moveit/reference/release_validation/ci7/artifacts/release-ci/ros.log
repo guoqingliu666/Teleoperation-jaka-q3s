@@ -1,0 +1,468 @@
+PASS: hardware plugin loaded with all symbols resolved; no SDK functions called
+test_scene_and_start_state (__main__.EpochTests.test_scene_and_start_state) ... ok
+test_stale_plan_rejected (__main__.EpochTests.test_stale_plan_rejected) ... ok
+test_boot_grip_cannot_create_a_future_goal (__main__.InputTests.test_boot_grip_cannot_create_a_future_goal) ... ok
+test_constrained_rotation_preserves_full_request (__main__.InputTests.test_constrained_rotation_preserves_full_request) ... ok
+test_delay_not_freshened (__main__.InputTests.test_delay_not_freshened) ... ok
+test_execution_constraints_cannot_write_raw_anchor (__main__.InputTests.test_execution_constraints_cannot_write_raw_anchor) ... ok
+test_jump_drops_clutch (__main__.InputTests.test_jump_drops_clutch) ... ok
+test_mapping_and_anchor (__main__.InputTests.test_mapping_and_anchor) ... ok
+test_quaternion_and_nonfinite (__main__.InputTests.test_quaternion_and_nonfinite) ... ok
+test_reflection_rotation_is_proper (__main__.InputTests.test_reflection_rotation_is_proper) ... ok
+test_release_reanchor (__main__.InputTests.test_release_reanchor) ... ok
+test_replay_rejected (__main__.InputTests.test_replay_rejected) ... ok
+test_software_stop (__main__.InputTests.test_software_stop) ... ok
+test_start_requires_release (__main__.InputTests.test_start_requires_release) ... ok
+test_timeout_requires_release (__main__.InputTests.test_timeout_requires_release) ... ok
+test_tracking_loss (__main__.InputTests.test_tracking_loss) ... ok
+test_authorized_tracking_profile_and_fake_override_separation (__main__.LaunchPolicyTests.test_authorized_tracking_profile_and_fake_override_separation) ... ok
+test_fake_threshold_does_not_change_hardware_default_or_scene (__main__.LaunchPolicyTests.test_fake_threshold_does_not_change_hardware_default_or_scene) ... ok
+test_follow_speed_endpoints_match_the_existing_profile_and_s5_rating (__main__.LaunchPolicyTests.test_follow_speed_endpoints_match_the_existing_profile_and_s5_rating) ... ok
+test_assets_and_scenes (__main__.ModelTests.test_assets_and_scenes) ... ok
+test_configs_and_python_syntax (__main__.ModelTests.test_configs_and_python_syntax) ... ok
+test_exact_fk (__main__.ModelTests.test_exact_fk) ... ok
+test_hand_mount_matches_native_1116_assembly (__main__.ModelTests.test_hand_mount_matches_native_1116_assembly) ... ok
+test_hand_visuals_are_not_collision_envelopes (__main__.ModelTests.test_hand_visuals_are_not_collision_envelopes) ... ok
+test_old_files_unchanged (__main__.ModelTests.test_old_files_unchanged) ... ok
+test_invalid_generation_is_rejected_without_changing_connection (__main__.RelayInputTests.test_invalid_generation_is_rejected_without_changing_connection) ... ok
+test_original_relay_timestamp_is_preserved_in_target_and_expiry (__main__.RelayInputTests.test_original_relay_timestamp_is_preserved_in_target_and_expiry) ... ok
+test_queue_age_future_time_and_missing_metadata_cannot_reset_connection (__main__.RelayInputTests.test_queue_age_future_time_and_missing_metadata_cannot_reset_connection) ... ok
+test_refresh_resets_clock_and_anchor_only_after_new_release (__main__.RelayInputTests.test_refresh_resets_clock_and_anchor_only_after_new_release) ... ok
+test_relay_restart_can_change_source_but_same_connection_cannot (__main__.RelayInputTests.test_relay_restart_can_change_source_but_same_connection_cannot) ... ok
+test_remote_metadata_cannot_replace_legacy_or_relay_source (__main__.RelayInputTests.test_remote_metadata_cannot_replace_legacy_or_relay_source) ... ok
+test_same_session_replay_cannot_authorize_a_new_grip (__main__.RelayInputTests.test_same_session_replay_cannot_authorize_a_new_grip) ... ok
+test_software_stop_survives_refresh_until_valid_release (__main__.RelayInputTests.test_software_stop_survives_refresh_until_valid_release) ... ok
+test_bad_tracking_stop_release_and_timeout_clear_both_streams (__main__.TargetStreamTests.test_bad_tracking_stop_release_and_timeout_clear_both_streams) ... ok
+test_new_grip_requires_fresh_robot_reference (__main__.TargetStreamTests.test_new_grip_requires_fresh_robot_reference) ... ok
+test_reference_is_bounded_then_recovers_latest_request (__main__.TargetStreamTests.test_reference_is_bounded_then_recovers_latest_request) ... ok
+test_robot_fault_or_missing_feedback_does_not_freeze_the_display (__main__.TargetStreamTests.test_robot_fault_or_missing_feedback_does_not_freeze_the_display) ... ok
+
+----------------------------------------------------------------------
+Ran 37 tests in 0.630s
+
+OK
+FK: 65 configurations, max position error 1.5e-15 m, rotation 2.03e-15 rad
+Read-only source identities checked: 0
+PASS: native guards, unequal-period cubic jerk, first-step/reset/freeze rejection, unchanged rejected history and SDK struct layout; no SDK functions called
+test_cancel_fault_and_idle_clear_planning_handoff (__main__.PlanningHandoffTests.test_cancel_fault_and_idle_clear_planning_handoff) ... ok
+test_only_stable_automatic_plan_announces_handoff (__main__.PlanningHandoffTests.test_only_stable_automatic_plan_announces_handoff) ... ok
+test_public_entry_uses_stage3_admission (__main__.ShutdownTests.test_public_entry_uses_stage3_admission) ... ok
+test_acceptance_or_terminal_future_exception_latches_fault (__main__.SupervisorActionRaceTests.test_acceptance_or_terminal_future_exception_latches_fault) ... ok
+test_cancel_waits_for_ack_even_if_terminal_arrives_first (__main__.SupervisorActionRaceTests.test_cancel_waits_for_ack_even_if_terminal_arrives_first) ... ok
+test_cancel_waits_for_late_acceptance_response_terminal_and_quiet (__main__.SupervisorActionRaceTests.test_cancel_waits_for_late_acceptance_response_terminal_and_quiet) ... ok
+test_completed_result_during_acceptance_does_not_resurrect_or_cancel_handle (__main__.SupervisorActionRaceTests.test_completed_result_during_acceptance_does_not_resurrect_or_cancel_handle) ... ok
+test_controller_fault_revokes_lease_before_fallible_cancel (__main__.SupervisorActionRaceTests.test_controller_fault_revokes_lease_before_fallible_cancel) ... ok
+test_current_terminal_success_resumes_exactly_once (__main__.SupervisorActionRaceTests.test_current_terminal_success_resumes_exactly_once) ... ok
+test_failed_current_result_revokes_lease_without_resuming (__main__.SupervisorActionRaceTests.test_failed_current_result_revokes_lease_without_resuming) ... ok
+test_fault_cannot_resume_replan_or_tick_back_to_motion (__main__.SupervisorActionRaceTests.test_fault_cannot_resume_replan_or_tick_back_to_motion) ... ok
+test_late_accepted_goal_after_fault_is_tracked_and_canceled (__main__.SupervisorActionRaceTests.test_late_accepted_goal_after_fault_is_tracked_and_canceled) ... ok
+test_late_plan_after_controller_fault_is_discarded (__main__.SupervisorActionRaceTests.test_late_plan_after_controller_fault_is_discarded) ... ok
+test_late_rejected_acceptance_cannot_resume_fault (__main__.SupervisorActionRaceTests.test_late_rejected_acceptance_cannot_resume_fault) ... ok
+test_pending_action_lifecycle_blocks_new_plan_and_direct_resume (__main__.SupervisorActionRaceTests.test_pending_action_lifecycle_blocks_new_plan_and_direct_resume) ... ok
+test_repeated_cancel_preserves_canceling_and_original_stop_deadline (__main__.SupervisorActionRaceTests.test_repeated_cancel_preserves_canceling_and_original_stop_deadline) ... ok
+test_result_registration_failure_revokes_lease_and_cancels_accepted_goal (__main__.SupervisorActionRaceTests.test_result_registration_failure_revokes_lease_and_cancels_accepted_goal) ... ok
+test_unrelated_terminal_callback_cannot_clear_current_execution (__main__.SupervisorActionRaceTests.test_unrelated_terminal_callback_cannot_clear_current_execution) ... ok
+test_braking_waits_for_commanded_rest_even_if_feedback_is_quiet (__main__.SupervisorCommandStartTests.test_braking_waits_for_commanded_rest_even_if_feedback_is_quiet) ... ok
+test_command_change_during_pause_discards_request_and_keeps_frozen_copy (__main__.SupervisorCommandStartTests.test_command_change_during_pause_discards_request_and_keeps_frozen_copy) ... ok
+test_command_change_or_staleness_before_plan_reply_discards_result (__main__.SupervisorCommandStartTests.test_command_change_or_staleness_before_plan_reply_discards_result) ... ok
+test_command_timestamp_tolerance_does_not_override_receipt_timeout (__main__.SupervisorCommandStartTests.test_command_timestamp_tolerance_does_not_override_receipt_timeout) ... ok
+test_feedback_noise_does_not_change_frozen_command_planning_start (__main__.SupervisorCommandStartTests.test_feedback_noise_does_not_change_frozen_command_planning_start) ... ok
+test_joint_order_is_normalized_to_command_order (__main__.SupervisorCommandStartTests.test_joint_order_is_normalized_to_command_order) ... ok
+test_malformed_nonfinite_replayed_or_bad_stamp_invalidates_command (__main__.SupervisorCommandStartTests.test_malformed_nonfinite_replayed_or_bad_stamp_invalidates_command) ... ok
+test_missing_stale_moving_or_unsettled_command_cannot_begin_plan (__main__.SupervisorCommandStartTests.test_missing_stale_moving_or_unsettled_command_cannot_begin_plan) ... ok
+test_moving_reference_or_mismatch_invalidates_stationary_window (__main__.SupervisorCommandStartTests.test_moving_reference_or_mismatch_invalidates_stationary_window) ... ok
+test_plan_first_point_must_match_exact_command_not_measured_noise (__main__.SupervisorCommandStartTests.test_plan_first_point_must_match_exact_command_not_measured_noise) ... ok
+test_position_only_output_with_continuous_stationary_reference_is_ready (__main__.SupervisorCommandStartTests.test_position_only_output_with_continuous_stationary_reference_is_ready) ... ok
+test_receipt_gap_and_output_drift_reset_full_eighty_ms_window (__main__.SupervisorCommandStartTests.test_receipt_gap_and_output_drift_reset_full_eighty_ms_window) ... ok
+test_regrip_after_release_never_plans_with_auto_replan_disabled (__main__.SupervisorCommandStartTests.test_regrip_after_release_never_plans_with_auto_replan_disabled) ... ok
+test_changed_hand_target_discards_delayed_plan (__main__.SupervisorPlanningTests.test_changed_hand_target_discards_delayed_plan) ... ok
+test_discarded_reply_releases_slot_for_next_plan (__main__.SupervisorPlanningTests.test_discarded_reply_releases_slot_for_next_plan) ... ok
+test_executing_trajectory_still_sends_action_cancel (__main__.SupervisorPlanningTests.test_executing_trajectory_still_sends_action_cancel) ... ok
+test_grip_release_discards_delayed_plan_without_canceling_planner (__main__.SupervisorPlanningTests.test_grip_release_discards_delayed_plan_without_canceling_planner) ... ok
+test_invalid_ticket_in_planning_resumes_without_motion (__main__.SupervisorPlanningTests.test_invalid_ticket_in_planning_resumes_without_motion) ... ok
+test_late_reply_after_resuming_does_not_restart_execution (__main__.SupervisorPlanningTests.test_late_reply_after_resuming_does_not_restart_execution) ... ok
+test_nonfinite_plan_faults_without_motion (__main__.SupervisorPlanningTests.test_nonfinite_plan_faults_without_motion) ... ok
+test_planning_service_exception_resumes_without_motion (__main__.SupervisorPlanningTests.test_planning_service_exception_resumes_without_motion) ... ok
+test_scene_change_discards_delayed_plan (__main__.SupervisorPlanningTests.test_scene_change_discards_delayed_plan) ... ok
+test_trajectory_accepted_after_cancel_is_immediately_canceled (__main__.SupervisorPlanningTests.test_trajectory_accepted_after_cancel_is_immediately_canceled) ... ok
+test_unfinished_plan_blocks_another_request_after_cancel (__main__.SupervisorPlanningTests.test_unfinished_plan_blocks_another_request_after_cancel) ... ok
+test_unrelated_old_callback_cannot_clear_pending_request (__main__.SupervisorPlanningTests.test_unrelated_old_callback_cannot_clear_pending_request) ... ok
+test_unsuccessful_or_empty_plan_resumes_without_motion (__main__.SupervisorPlanningTests.test_unsuccessful_or_empty_plan_resumes_without_motion) ... ok
+test_valid_service_plan_is_submitted_to_joint_trajectory_controller (__main__.SupervisorPlanningTests.test_valid_service_plan_is_submitted_to_joint_trajectory_controller) ... ok
+test_delayed_ready_receipt_does_not_relabel_its_generation_time (__main__.SupervisorResumeTests.test_delayed_ready_receipt_does_not_relabel_its_generation_time) ... ok
+test_resume_deadline_faults_without_service_or_rest (__main__.SupervisorResumeTests.test_resume_deadline_faults_without_service_or_rest) ... ok
+test_resume_exception_revokes_lease (__main__.SupervisorResumeTests.test_resume_exception_revokes_lease) ... ok
+test_resume_rejects_old_false_or_expired_bridge_ready_receipts (__main__.SupervisorResumeTests.test_resume_rejects_old_false_or_expired_bridge_ready_receipts) ... ok
+test_terminal_result_waits_for_command_and_actual_rest (__main__.SupervisorResumeTests.test_terminal_result_waits_for_command_and_actual_rest) ... ok
+test_append_geometry_is_not_treated_as_repeated_add (__main__.SupervisorSceneEnvironmentTests.test_append_geometry_is_not_treated_as_repeated_add) ... ok
+test_attached_remove_empty_id_is_scoped_to_link (__main__.SupervisorSceneEnvironmentTests.test_attached_remove_empty_id_is_scoped_to_link) ... ok
+test_empty_scene_diff_keeps_static_content (__main__.SupervisorSceneEnvironmentTests.test_empty_scene_diff_keeps_static_content) ... ok
+test_full_empty_scene_replaces_world_acm_attachments_and_octomap (__main__.SupervisorSceneEnvironmentTests.test_full_empty_scene_replaces_world_acm_attachments_and_octomap) ... ok
+test_full_robot_state_clears_missing_attachments_even_in_scene_diff (__main__.SupervisorSceneEnvironmentTests.test_full_robot_state_clears_missing_attachments_even_in_scene_diff) ... ok
+test_joint_only_robot_state_diff_does_not_clear_attachments (__main__.SupervisorSceneEnvironmentTests.test_joint_only_robot_state_diff_does_not_clear_attachments) ... ok
+test_malformed_or_nonfinite_static_data_fails_closed (__main__.SupervisorSceneEnvironmentTests.test_malformed_or_nonfinite_static_data_fails_closed) ... ok
+test_octomap_diff_with_id_and_empty_data_clears_map (__main__.SupervisorSceneEnvironmentTests.test_octomap_diff_with_id_and_empty_data_clears_map) ... ok
+test_planning_and_pausing_invalidate_epoch_then_cancel (__main__.SupervisorSceneEnvironmentTests.test_planning_and_pausing_invalidate_epoch_then_cancel) ... ok
+test_remove_empty_world_id_removes_all_objects_but_keeps_octomap (__main__.SupervisorSceneEnvironmentTests.test_remove_empty_world_id_removes_all_objects_but_keeps_octomap) ... ok
+test_same_world_move_is_stable_but_changed_pose_invalidates (__main__.SupervisorSceneEnvironmentTests.test_same_world_move_is_stable_but_changed_pose_invalidates) ... ok
+test_scene_fault_revokes_lease_before_canceling_active_handle (__main__.SupervisorSceneEnvironmentTests.test_scene_fault_revokes_lease_before_canceling_active_handle) ... ok
+test_scene_ready_false_revokes_lease_in_canceling (__main__.SupervisorSceneEnvironmentTests.test_scene_ready_false_revokes_lease_in_canceling) ... ok
+test_static_channels_revoke_execution_and_canceling_lease (__main__.SupervisorSceneEnvironmentTests.test_static_channels_revoke_execution_and_canceling_lease) ... ok
+test_timestamp_joint_feedback_colors_and_reordering_do_not_invalidate (__main__.SupervisorSceneEnvironmentTests.test_timestamp_joint_feedback_colors_and_reordering_do_not_invalidate) ... ok
+test_duplicate_joint_name_is_rejected (__main__.SupervisorTrajectoryContractTests.test_duplicate_joint_name_is_rejected) ... ok
+test_invalid_position_velocity_or_acceleration_is_rejected (__main__.SupervisorTrajectoryContractTests.test_invalid_position_velocity_or_acceleration_is_rejected) ... ok
+test_nonstationary_endpoint_is_rejected (__main__.SupervisorTrajectoryContractTests.test_nonstationary_endpoint_is_rejected) ... ok
+test_nonzero_planner_timestamp_is_cleared_for_controller_start (__main__.SupervisorTrajectoryContractTests.test_nonzero_planner_timestamp_is_cleared_for_controller_start) ... ok
+test_times_must_start_at_zero_and_strictly_increase (__main__.SupervisorTrajectoryContractTests.test_times_must_start_at_zero_and_strictly_increase) ... ok
+
+----------------------------------------------------------------------
+Ran 70 tests in 0.212s
+
+OK
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.021s
+
+OK
+.......
+----------------------------------------------------------------------
+Ran 7 tests in 0.253s
+
+OK
+..............
+----------------------------------------------------------------------
+Ran 14 tests in 0.035s
+
+OK
+test_all_identity_dimensions_reject_result (__main__.Stage3.test_all_identity_dimensions_reject_result) ... ok
+test_bad_grid_and_dynamics_never_dispatch (__main__.Stage3.test_bad_grid_and_dynamics_never_dispatch) ... ok
+test_execution_motion_is_not_mistaken_for_start_drift (__main__.Stage3.test_execution_motion_is_not_mistaken_for_start_drift) ... ok
+test_explicit_cancel_invalidates_pending_generation (__main__.Stage3.test_explicit_cancel_invalidates_pending_generation) ... ok
+test_hardware_cannot_enable_stage3 (__main__.Stage3.test_hardware_cannot_enable_stage3) ... ok
+test_mode_scene_and_raw_gates_block_admission (__main__.Stage3.test_mode_scene_and_raw_gates_block_admission) ... ok
+test_moving_request_stops_before_snapshot (__main__.Stage3.test_moving_request_stops_before_snapshot) ... ok
+test_raw_change_cancels_and_stale_response_cannot_execute (__main__.Stage3.test_raw_change_cancels_and_stale_response_cannot_execute) ... ok
+test_raw_goal_and_measured_command_start_are_separate (__main__.Stage3.test_raw_goal_and_measured_command_start_are_separate) ... ok
+test_reference_changes_do_not_retarget_plan (__main__.Stage3.test_reference_changes_do_not_retarget_plan) ... ok
+test_scene_revision_start_drift_cancel_and_deadline_reject (__main__.Stage3.test_scene_revision_start_drift_cancel_and_deadline_reject) ... ok
+test_valid_final_trajectory_executes_once (__main__.Stage3.test_valid_final_trajectory_executes_once) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.033s
+
+OK
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.005s
+
+OK
+[ 71%] Built target v3_observed_servo
+[ 85%] Building CXX object CMakeFiles/v3_observed_servo_tests.dir/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/observed_servo_tests.cpp.o
+[100%] Linking CXX executable v3_observed_servo_tests
+[100%] Built target v3_observed_servo_tests
+[ 50%] Building CXX object CMakeFiles/v3_path_retime_tests.dir/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/path_retime_tests.cpp.o
+[100%] Linking CXX executable v3_path_retime_tests
+[100%] Built target v3_path_retime_tests
+[ 50%] Building CXX object CMakeFiles/v3_stop_envelope_tests.dir/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/stop_envelope_tests.cpp.o
+[100%] Linking CXX executable v3_stop_envelope_tests
+[100%] Built target v3_stop_envelope_tests
+[ 50%] Building CXX object CMakeFiles/v3_servo_interval_tests.dir/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/servo_interval_tests.cpp.o
+[100%] Linking CXX executable v3_servo_interval_tests
+[100%] Built target v3_servo_interval_tests
+[ 50%] Building CXX object CMakeFiles/v3_edg_feedback_tests.dir/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/edg_feedback_tests.cpp.o
+[100%] Linking CXX executable v3_edg_feedback_tests
+[100%] Built target v3_edg_feedback_tests
+[ 50%] Building CXX object CMakeFiles/v3_controller_activation_tests.dir/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/controller_activation_tests.cpp.o
+[100%] Linking CXX executable v3_controller_activation_tests
+[100%] Built target v3_controller_activation_tests
+[ 50%] Building CXX object CMakeFiles/v3_following_governor_tests.dir/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/following_governor_tests.cpp.o
+[100%] Linking CXX executable v3_following_governor_tests
+[100%] Built target v3_following_governor_tests
+[ 50%] Building CXX object CMakeFiles/v3_singularity_governor_tests.dir/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/singularity_governor_tests.cpp.o
+[100%] Linking CXX executable v3_singularity_governor_tests
+[100%] Built target v3_singularity_governor_tests
+[ 50%] Building CXX object CMakeFiles/v3_joint_limit_governor_tests.dir/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/joint_limit_governor_tests.cpp.o
+[100%] Linking CXX executable v3_joint_limit_governor_tests
+[100%] Built target v3_joint_limit_governor_tests
+[ 50%] Building CXX object CMakeFiles/v3_guarded_generic_tests.dir/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/guarded_generic_tests.cpp.o
+In file included from /home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/guarded_generic_tests.cpp:2:
+/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/../src/v3_moveit/cpp/guarded_generic_system.cpp:64:7: warning: ‘v3_moveit::GuardedGenericSystem’ has a field ‘std::vector<v3_moveit::{anonymous}::AuditRecord> v3_moveit::GuardedGenericSystem::records_’ whose type has internal linkage [-Wsubobject-linkage]
+   64 | class GuardedGenericSystem final : public mock_components::GenericSystem {
+      |       ^~~~~~~~~~~~~~~~~~~~
+/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/../src/v3_moveit/cpp/guarded_generic_system.cpp:64:7: warning: ‘v3_moveit::GuardedGenericSystem’ has a field ‘v3_moveit::{anonymous}::AuditRecord v3_moveit::GuardedGenericSystem::first_rejection_record_’ whose type uses the anonymous namespace [-Wsubobject-linkage]
+/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/../src/v3_moveit/cpp/guarded_generic_system.cpp: In member function ‘virtual hardware_interface::return_type v3_moveit::GuardedGenericSystem::write(const rclcpp::Time&, const rclcpp::Duration&)’:
+/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/../src/v3_moveit/cpp/guarded_generic_system.cpp:176:25: warning: ‘v3_moveit::GuardedGenericSystem::write(const rclcpp::Time&, const rclcpp::Duration&)::<lambda(const char*)>’ has a field ‘v3_moveit::{anonymous}::AuditRecord& v3_moveit::GuardedGenericSystem::write(const rclcpp::Time&, const rclcpp::Duration&)::<lambda(const char*)>::<record capture>’ whose type uses the anonymous namespace [-Wsubobject-linkage]
+  176 |     auto reject=[&record](const char* reason){record.result=AuditResult::Rejected;set_reason(record.reason,reason);};
+      |                         ^
+[100%] Linking CXX executable v3_guarded_generic_tests
+[100%] Built target v3_guarded_generic_tests
+PASS: production fake Guard accepts > 30000 simulated 8 ms ticks, rejects unsafe target, retains strict fault after ring wrap; no wall-clock endurance test or SDK calls
+PASS: first rejection, chronological retained window and incomplete-audit counters verified
+[INFO] [1796001248.910798668] [moveit_4242183225.moveit.core.robot_model]: Loading robot model 'v3_s5'...
+[INFO] [1796001248.910865952] [moveit_4242183225.moveit.core.robot_model]: No root/virtual joint specified in SRDF. Assuming fixed joint
+[INFO] [1796001249.317591353] [moveit_4242183225.moveit.kinematics.kdl_kinematics_plugin]: Joint weights for group 'arm': 1 1 1 1 1 1
+{"passed":true,"cases":240,"contact_pairs":240,"max_joint_delta_difference":0,"scope":"installed vs observed KDL/Servo math and FCL collision queries; excludes asynchronous full-loop timing"}
+PASS: 7648 path retiming assertions with installed JTC interpolation and native Guard; no ROS node or SDK
+[WARN] [1796001256.674227210] [moveit_3684358907]: exception thrown while creating node for logging: failed to create guard condition: context argument is null, at ./src/rcl/guard_condition.c:65
+[WARN] [1796001256.674241569] [moveit_3684358907]: if rclcpp::init was not called, messages from this logger may be missing from /rosout
+[INFO] [1796001256.674256578] [moveit_3684358907.moveit.core.robot_model]: Loading robot model 'stop_test'...
+[INFO] [1796001256.674261237] [moveit_3684358907.moveit.core.robot_model]: No root/virtual joint specified in SRDF. Assuming fixed joint
+[INFO] [1796001256.681578296] [v3_path_retiming]: Discrete cancellation validation: 207 command starts / 11796 scene states (not continuous or physical clearance)
+[INFO] [1796001256.681584048] [v3_path_retiming]: Retimed 2 geometric points to 2 stationary vertices / 213 curve samples
+[ERROR] [1796001256.683583439] [v3_path_retiming]: Rejected path retiming: cancellation state violates bounds/collision/path constraints at path time 0.248000, stop time 0.632000
+[ERROR] [1796001256.683985164] [v3_path_retiming]: Rejected path retiming: cancellation state violates bounds/collision/path constraints at path time 0.128000, stop time 0.232000
+[ERROR] [1796001256.684063194] [moveit_3684358907.moveit.core.robot_model]: Joint 'not_a_joint' not found in model 'stop_test'
+[ERROR] [1796001256.684077028] [v3_path_retiming]: Rejected path retiming: could not configure cancellation path constraints
+[ERROR] [1796001256.684084580] [v3_path_retiming]: Rejected path retiming: missing planning scene for cancellation validation
+[ERROR] [1796001256.701602036] [v3_path_retiming]: Rejected path retiming: cancellation validation exceeded 30000 state checks
+empty_scene_validation_s=0.007145
+PASS: 875 stop-envelope assertions, real native MoveIt collision checks; no ROS node or SDK
+{"passed":true,"fixed_grid_contract_passed":true,"continuous_curve_precision":{"passed":true,"known_limitation":false},"pure_native_no_ros_init":true,"intervals":2897,"native_jtc_interpolations":85275,"final_guard_checks":5887,"max_knots_per_interval":20,"prebrake_cases":2,"max_position_error":1.3322676295501878e-14,"max_velocity_error":2.1316282072803001e-09,"max_acceleration_error":0.00042632564145606,"aligned_grid_samples":1096,"aligned_grid_position_error":4.4408920985006262e-16,"aligned_grid_velocity_error":1.1102230246251565e-16,"aligned_grid_acceleration_error":6.6613381477509392e-16,"off_grid_accuracy_regression_passed":true,"accuracy_scope":"sampled native JTC interpolation, not an analytical proof for all trajectories","off_grid_acceleration_error_threshold_1e_minus_3_exceeded":false,"worst_off_grid_segment_ns":20000}
+{"passed":true,"assertions":292,"fake_cache_updates":64,"audit_samples_exercised":1025,"robot_connections":0,"sdk_calls":0,"ros_started":false,"physical_acceptance":false}
+speed=100 lag=0 peak_error_deg=1.21329e-20
+speed=100 lag=0.04 peak_error_deg=0.262654
+speed=100 lag=0.12 peak_error_deg=0.753725
+speed=100 lag=0.25 peak_error_deg=1.33393
+speed=100 lag=0.5 peak_error_deg=2.00907
+speed=1500 lag=0 peak_error_deg=0
+speed=1500 lag=0.04 peak_error_deg=0.503689
+speed=1500 lag=0.12 peak_error_deg=1.31691
+speed=1500 lag=0.25 peak_error_deg=2.10254
+speed=1500 lag=0.5 peak_error_deg=2.80856
+speed=3000 lag=0 peak_error_deg=1.94126e-19
+speed=3000 lag=0.04 peak_error_deg=0.600419
+speed=3000 lag=0.12 peak_error_deg=1.52035
+speed=3000 lag=0.25 peak_error_deg=2.33961
+speed=3000 lag=0.5 peak_error_deg=3.00623
+frozen speed=100 peak_error_deg=3.91638
+frozen speed=1500 peak_error_deg=3.99162
+frozen speed=3000 peak_error_deg=3.9958
+pure_delay speed=100 lag=0.04 peak_error_deg=0.288979
+pure_delay speed=100 lag=0.12 peak_error_deg=0.774981
+pure_delay speed=100 lag=0.25 peak_error_deg=1.50207
+pure_delay speed=100 lag=0.5 peak_error_deg=2.51373
+pure_delay speed=1500 lag=0.04 peak_error_deg=0.551045
+pure_delay speed=1500 lag=0.12 peak_error_deg=1.50132
+pure_delay speed=1500 lag=0.25 peak_error_deg=2.75321
+pure_delay speed=1500 lag=0.5 peak_error_deg=3.65815
+pure_delay speed=3000 lag=0.04 peak_error_deg=0.649528
+pure_delay speed=3000 lag=0.12 peak_error_deg=1.62195
+pure_delay speed=3000 lag=0.25 peak_error_deg=2.97842
+pure_delay speed=3000 lag=0.5 peak_error_deg=3.8519
+baseline speed=1500 lag=0.25 first_error_over_limit_deg=5.0924
+rapid_reversal speed=100 lag=0.25 peak_error_deg=1.51169
+rapid_reversal speed=100 lag=0.5 peak_error_deg=2.3348
+rapid_reversal speed=1500 lag=0.25 peak_error_deg=2.77573
+rapid_reversal speed=1500 lag=0.5 peak_error_deg=3.80928
+rapid_reversal speed=3000 lag=0.25 peak_error_deg=3.22324
+rapid_reversal speed=3000 lag=0.5 peak_error_deg=3.95245
+PASS: 36 feedback/stop scenarios, baseline fault and idle-displacement rejection; no robot connection
+[WARN] [1796001256.906235539] [moveit_1188271028]: exception thrown while creating node for logging: failed to create guard condition: context argument is null, at ./src/rcl/guard_condition.c:65
+[WARN] [1796001256.906251846] [moveit_1188271028]: if rclcpp::init was not called, messages from this logger may be missing from /rosout
+[INFO] [1796001256.906267183] [moveit_1188271028.moveit.core.robot_model]: Loading robot model 'v3_s5'...
+[INFO] [1796001256.906271878] [moveit_1188271028.moveit.core.robot_model]: No root/virtual joint specified in SRDF. Assuming fixed joint
+PASS: 36 native Ruckig approaches/reversals, all six joint bounds, native MoveIt margin predicates, near-bound escape and interior extrema; no robot
+[WARN] [1796001257.414794497] [moveit_3361127627]: exception thrown while creating node for logging: failed to create guard condition: context argument is null, at ./src/rcl/guard_condition.c:65
+[WARN] [1796001257.414812207] [moveit_3361127627]: if rclcpp::init was not called, messages from this logger may be missing from /rosout
+[INFO] [1796001257.414830099] [moveit_3361127627.moveit.core.robot_model]: Loading robot model 'v3_s5'...
+[INFO] [1796001257.414834414] [moveit_3361127627.moveit.core.robot_model]: No root/virtual joint specified in SRDF. Assuming fixed joint
+[INFO] [1796001257.824616643] [moveit_3361127627.moveit.kinematics.kdl_kinematics_plugin]: Joint weights for group 'arm': 1 1 1 1 1 1
+initial_condition=30.378 leaving=6 blocked=6 admitted_ramps=5 approach_condition=27.4362 average_check_us=64.3133
+PASS: recorded singular state, 12 native KDL directions, Ruckig recovery ramps, 2 deg/s cap, predictive stop boundary; no controller or robot
+[WARN] [1796001258.026173708] [pal_statistics]: Unable to register entity activation_probe.total_triggers in ros2_control, as the registry is not found. Try initializing it!
+[WARN] [1796001258.026202527] [pal_statistics]: Unable to register entity activation_probe.failed_triggers in ros2_control, as the registry is not found. Try initializing it!
+[INFO] [1796001258.026337530] [activation_probe]: No specific joint names are used for command interfaces. Using 'joints' parameter.
+[INFO] [1796001258.026375673] [activation_probe]: Command interfaces are [position] and state interfaces are [position velocity].
+[INFO] [1796001258.026393344] [activation_probe]: Using 'splines' interpolation method.
+[INFO] [1796001258.030077535] [activation_probe]: Action status changes will be monitored at 20.00 Hz.
+[INFO] [1796001258.031939571] [activation_probe]: Setting initial scaling factor to 1.000000
+[INFO] [1796001258.031955948] [activation_probe]: No scaling interface set. This controller will not read speed scaling from the hardware.
+[INFO] [1796001258.033495181] [activation_probe]: action_execution_timeout is disabled (set to 0.0)
+[WARN] [1796001258.040145513] [pal_statistics]: Unable to register entity activation_probe.total_triggers in ros2_control, as the registry is not found. Try initializing it!
+[WARN] [1796001258.040156959] [pal_statistics]: Unable to register entity activation_probe.failed_triggers in ros2_control, as the registry is not found. Try initializing it!
+[INFO] [1796001258.040247481] [activation_probe]: No specific joint names are used for command interfaces. Using 'joints' parameter.
+[INFO] [1796001258.040262564] [activation_probe]: Command interfaces are [position] and state interfaces are [position velocity].
+[INFO] [1796001258.040269314] [activation_probe]: Using 'splines' interpolation method.
+[INFO] [1796001258.040754625] [activation_probe]: Action status changes will be monitored at 20.00 Hz.
+[INFO] [1796001258.041459112] [activation_probe]: Setting initial scaling factor to 1.000000
+[INFO] [1796001258.041474872] [activation_probe]: No scaling interface set. This controller will not read speed scaling from the hardware.
+[WARN] [1796001258.048619817] [pal_statistics]: Unable to register entity activation_probe.total_triggers in ros2_control, as the registry is not found. Try initializing it!
+[WARN] [1796001258.048631977] [pal_statistics]: Unable to register entity activation_probe.failed_triggers in ros2_control, as the registry is not found. Try initializing it!
+[INFO] [1796001258.048723304] [activation_probe]: No specific joint names are used for command interfaces. Using 'joints' parameter.
+[INFO] [1796001258.048736565] [activation_probe]: Command interfaces are [position] and state interfaces are [position velocity].
+[INFO] [1796001258.048741918] [activation_probe]: Using 'splines' interpolation method.
+[INFO] [1796001258.049195441] [activation_probe]: Action status changes will be monitored at 20.00 Hz.
+[INFO] [1796001258.049861877] [activation_probe]: Setting initial scaling factor to 1.000000
+[INFO] [1796001258.049876752] [activation_probe]: No scaling interface set. This controller will not read speed scaling from the hardware.
+[WARN] [1796001258.057115455] [pal_statistics]: Unable to register entity activation_probe.total_triggers in ros2_control, as the registry is not found. Try initializing it!
+[WARN] [1796001258.057127657] [pal_statistics]: Unable to register entity activation_probe.failed_triggers in ros2_control, as the registry is not found. Try initializing it!
+[INFO] [1796001258.057222361] [activation_probe]: No specific joint names are used for command interfaces. Using 'joints' parameter.
+[INFO] [1796001258.057239481] [activation_probe]: Command interfaces are [position] and state interfaces are [position velocity].
+[INFO] [1796001258.057246194] [activation_probe]: Using 'splines' interpolation method.
+[INFO] [1796001258.057819717] [activation_probe]: Action status changes will be monitored at 20.00 Hz.
+[INFO] [1796001258.058463959] [activation_probe]: Setting initial scaling factor to 1.000000
+[INFO] [1796001258.058495717] [activation_probe]: No scaling interface set. This controller will not read speed scaling from the hardware.
+[WARN] [1796001258.065485816] [pal_statistics]: Unable to register entity activation_probe.total_triggers in ros2_control, as the registry is not found. Try initializing it!
+[WARN] [1796001258.065497719] [pal_statistics]: Unable to register entity activation_probe.failed_triggers in ros2_control, as the registry is not found. Try initializing it!
+[INFO] [1796001258.065588450] [activation_probe]: No specific joint names are used for command interfaces. Using 'joints' parameter.
+[INFO] [1796001258.065602342] [activation_probe]: Command interfaces are [position] and state interfaces are [position velocity].
+[INFO] [1796001258.065607846] [activation_probe]: Using 'splines' interpolation method.
+[INFO] [1796001258.066086852] [activation_probe]: Action status changes will be monitored at 20.00 Hz.
+[INFO] [1796001258.066770325] [activation_probe]: Setting initial scaling factor to 1.000000
+[INFO] [1796001258.066784471] [activation_probe]: No scaling interface set. This controller will not read speed scaling from the hardware.
+[WARN] [1796001258.073941480] [pal_statistics]: Unable to register entity activation_probe.total_triggers in ros2_control, as the registry is not found. Try initializing it!
+[WARN] [1796001258.073953093] [pal_statistics]: Unable to register entity activation_probe.failed_triggers in ros2_control, as the registry is not found. Try initializing it!
+[INFO] [1796001258.074042555] [activation_probe]: No specific joint names are used for command interfaces. Using 'joints' parameter.
+[INFO] [1796001258.074092063] [activation_probe]: Command interfaces are [position] and state interfaces are [position velocity].
+[INFO] [1796001258.074100269] [activation_probe]: Using 'splines' interpolation method.
+[INFO] [1796001258.074605056] [activation_probe]: Action status changes will be monitored at 20.00 Hz.
+[INFO] [1796001258.075209841] [activation_probe]: Setting initial scaling factor to 1.000000
+[INFO] [1796001258.075222037] [activation_probe]: No scaling interface set. This controller will not read speed scaling from the hardware.
+[ERROR] [1796001258.076338523] [activation_probe]: Activation requires stationary feedback near the existing HOLD command
+[WARN] [1796001258.082432243] [pal_statistics]: Unable to register entity activation_probe.total_triggers in ros2_control, as the registry is not found. Try initializing it!
+[WARN] [1796001258.082444242] [pal_statistics]: Unable to register entity activation_probe.failed_triggers in ros2_control, as the registry is not found. Try initializing it!
+[INFO] [1796001258.082537579] [activation_probe]: No specific joint names are used for command interfaces. Using 'joints' parameter.
+[INFO] [1796001258.082553182] [activation_probe]: Command interfaces are [position] and state interfaces are [position velocity].
+[INFO] [1796001258.082560529] [activation_probe]: Using 'splines' interpolation method.
+[INFO] [1796001258.083086936] [activation_probe]: Action status changes will be monitored at 20.00 Hz.
+[INFO] [1796001258.083814717] [activation_probe]: Setting initial scaling factor to 1.000000
+[INFO] [1796001258.083830582] [activation_probe]: No scaling interface set. This controller will not read speed scaling from the hardware.
+[ERROR] [1796001258.084943875] [activation_probe]: Activation requires stationary feedback near the existing HOLD command
+[WARN] [1796001258.090749601] [pal_statistics]: Unable to register entity activation_probe.total_triggers in ros2_control, as the registry is not found. Try initializing it!
+[WARN] [1796001258.090760994] [pal_statistics]: Unable to register entity activation_probe.failed_triggers in ros2_control, as the registry is not found. Try initializing it!
+[INFO] [1796001258.090845537] [activation_probe]: No specific joint names are used for command interfaces. Using 'joints' parameter.
+[INFO] [1796001258.090861257] [activation_probe]: Command interfaces are [position] and state interfaces are [position velocity].
+[INFO] [1796001258.090869158] [activation_probe]: Using 'splines' interpolation method.
+[INFO] [1796001258.091317174] [activation_probe]: Action status changes will be monitored at 20.00 Hz.
+[INFO] [1796001258.091955151] [activation_probe]: Setting initial scaling factor to 1.000000
+[INFO] [1796001258.091969909] [activation_probe]: No scaling interface set. This controller will not read speed scaling from the hardware.
+[ERROR] [1796001258.092987004] [activation_probe]: Partially unset activation command
+PASS: 8 activation cases; 320 strict Guard writes; no SDK calls
+PASS ready preflight
+PASS queued, active and paused motion rejected
+PASS running and paused programs rejected
+PASS drag rejected
+PASS nonfinite TCP rejected
+PASS nonfinite payload rejected
+PASS selected TCP3 accepted with matching definition
+PASS changed active tool rejected
+PASS changed TCP definition rejected
+PASS nonfinite centroid rejected
+PASS nonfinite FK rejected
+PASS unattempted servo is not stopped
+PASS successful stop precedes session teardown
+PASS three failed stop attempts retain owner; later retry succeeds
+PASS abort error is retained despite successful disable/readback
+PASS enable error still triggers stop transaction
+PASS stop waits for in-flight RPC, skips next poll RPC, then stops
+PASS failed EDG teardown retains handle for retry
+PASS all lifecycle callbacks propagate unconfirmed stop
+PASS activation waits for continuous 0.25 seconds of new quiet samples
+PASS nonstationary speed blocks activation
+PASS joint drift blocks activation even with zero reported velocity
+PASS single fresh sample cannot satisfy stationary warmup
+PASS normal on_shutdown stops before closing and repeated callbacks are idempotent
+PASS destroy failure retains only the handle and retries without another stop
+PASS EDG off failure skips destroy and retries only remaining teardown
+PASS worker exits before EDG session teardown
+PASS worker accepts every get_stat cache advance with one post-read stamp
+PASS worker duplicate source cannot refresh host freshness
+PASS worker slow SDK return cannot refresh host freshness
+PASS worker nonfinite sample cannot reach measured state
+TOTAL 31 cases; SDK stub only, no robot/ROS session
+Report: /home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/artifacts/hardware_lifecycle_tests.json
+[WARN] [1796001267.725237926] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796001267.725250538] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+{
+  "package_sha256": "bf984e96675d668971bfceee04d23e0359bd3ec155fea06b756454791176ecdf",
+  "passed": true,
+  "hardware_backend": "v3_moveit/GuardedGenericSystem",
+  "strict": true,
+  "domain_id": 87,
+  "sdk_calls": 0,
+  "physical_acceptance": false,
+  "test_trajectory_limits": {
+    "velocity": 0.1745329252,
+    "acceleration": 0.6981317008,
+    "jerk": 2.7925268032
+  },
+  "test_limit_scales": [
+    0.5,
+    1.0
+  ],
+  "cases": [
+    {
+      "limit_scale": 0.5,
+      "checks": [
+        "normal_goal_succeeded",
+        "new_action_rejected_while_stopping",
+        "cancellation_result_after_braking",
+        "terminal_position_held",
+        "topic_ignored_while_stopping",
+        "new_goal_succeeded_after_cancel_result"
+      ],
+      "cancel_result_elapsed_s": 0.3945855759999404,
+      "hold_drift_rad": 0.0,
+      "hold_velocity_rad_s": 0.0
+    },
+    {
+      "limit_scale": 1.0,
+      "checks": [
+        "normal_goal_succeeded",
+        "new_action_rejected_while_stopping",
+        "cancellation_result_after_braking",
+        "terminal_position_held",
+        "topic_ignored_while_stopping",
+        "new_goal_succeeded_after_cancel_result"
+      ],
+      "cancel_result_elapsed_s": 0.4918696260000388,
+      "hold_drift_rad": 0.0,
+      "hold_velocity_rad_s": 0.0
+    }
+  ],
+  "checks": [
+    "normal_goal_succeeded",
+    "new_action_rejected_while_stopping",
+    "cancellation_result_after_braking",
+    "terminal_position_held",
+    "topic_ignored_while_stopping",
+    "new_goal_succeeded_after_cancel_result",
+    "normal_goal_succeeded",
+    "new_action_rejected_while_stopping",
+    "cancellation_result_after_braking",
+    "terminal_position_held",
+    "topic_ignored_while_stopping",
+    "new_goal_succeeded_after_cancel_result"
+  ],
+  "current_limit_scale": 1.0,
+  "cancel_result_elapsed_s": 0.4918696260000388,
+  "hold_drift_rad": 0.0,
+  "hold_velocity_rad_s": 0.0,
+  "final_write_guard": {
+    "passed": true,
+    "path": "/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/artifacts/smooth_controller_ros_test/guard.jsonl",
+    "strict": true,
+    "sessions": 1,
+    "writes": 759,
+    "accepted_writes": 689,
+    "startup_writes": 70,
+    "rejections": 0,
+    "session_end_seen": true,
+    "minimum_period_s": 0.007958611,
+    "maximum_period_s": 0.008037904,
+    "physical_acceptance": false
+  },
+  "guard_rejections": 0
+}
+Traceback (most recent call last):
+  File "/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/ros_smoke.py", line 279, in <module>
+    run(parser.parse_args().smooth_follow)
+  File "/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/ros_smoke.py", line 270, in run
+    raise failure
+  File "/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/ros_smoke.py", line 175, in run
+    for i in range(1,101):step(.02,1.,i*.0002)
+                          ^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/tools/ros_smoke.py", line 143, in step
+    if node.state.get('mode')=='FAULT':raise RuntimeError('Supervisor latched FAULT; inspect ROS log')
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Supervisor latched FAULT; inspect ROS log

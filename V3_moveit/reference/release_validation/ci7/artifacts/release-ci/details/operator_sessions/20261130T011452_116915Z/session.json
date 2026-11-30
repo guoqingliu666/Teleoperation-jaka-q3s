@@ -1,0 +1,32 @@
+{
+  "mode": "fake",
+  "task": "teleop",
+  "events": [
+    {
+      "label": "正在启动仿真遥操作，TCP 跟随上限 100 mm/s。",
+      "argv": [
+        "ros2",
+        "launch",
+        "--noninteractive",
+        "v3_moveit",
+        "bringup.launch.py",
+        "mode:=fake",
+        "runtime_config:=/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/.cache/operator/runtime.yaml",
+        "diagnostic_output:=/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/artifacts/operator_sessions/20261130T011452_116915Z/decisions",
+        "rviz:=false",
+        "sigterm_timeout:=86400",
+        "sigkill_timeout:=86400",
+        "follow_tcp_mm_s:=100",
+        "guarded_fake:=true",
+        "guard_strict:=true",
+        "guard_audit_path:=/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/artifacts/operator_sessions/20261130T011452_116915Z/guard.jsonl"
+      ],
+      "log": "/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/artifacts/operator_sessions/20261130T011452_116915Z/0.log",
+      "follow_diagnostics": "/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/artifacts/operator_sessions/20261130T011452_116915Z/follow_diagnostics.jsonl",
+      "exit_code": 0,
+      "cleanup_warnings": []
+    }
+  ],
+  "exit_code": 0,
+  "canceled": true
+}

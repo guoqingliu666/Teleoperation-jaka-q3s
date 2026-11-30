@@ -1,3 +1,5 @@
+> V3.2 发布候选，连续跟随验证尚未通过；当前保持草稿。见 [验证记录](docs/V3.2-validation.md)。
+
 # V3.2 · JAKA S5 / Quest 遥操作
 
 **Ubuntu 24.04 x86_64：先运行 `bash INSTALL_UBUNTU.sh`，以后运行 `bash START_TELEOP.sh` 或点击「V3.2 仿真遥操作」。**

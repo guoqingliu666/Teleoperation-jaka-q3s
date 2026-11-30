@@ -1,0 +1,102 @@
+[INFO] [launch]: All log files can be found below /home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/log/ros/2026-11-30-01-14-28-534180-ip-10-0-131-147-18813
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [robot_state_publisher-1]: process started with pid [18816]
+[INFO] [ros2_control_node-2]: process started with pid [18817]
+[INFO] [spawner-3]: process started with pid [18818]
+[INFO] [spawner-4]: process started with pid [18819]
+[robot_state_publisher-1] [WARN] [1796001268.773108330] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[robot_state_publisher-1] [WARN] [1796001268.773128507] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[ros2_control_node-2] [WARN] [1796001268.777930118] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[ros2_control_node-2] [WARN] [1796001268.778277980] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[ros2_control_node-2] [INFO] [1796001268.796995516] [controller_manager]: Using Steady (Monotonic) clock for triggering controller manager cycles.
+[robot_state_publisher-1] [INFO] [1796001268.798085578] [robot_state_publisher]: Robot initialized
+[ros2_control_node-2] [INFO] [1796001268.802190787] [controller_manager]: Subscribing to '/robot_description' topic for robot description.
+[ros2_control_node-2] [INFO] [1796001268.802250553] [controller_manager]: update rate is 125 Hz
+[ros2_control_node-2] [INFO] [1796001268.802256679] [controller_manager]: Overruns handling is : enabled
+[ros2_control_node-2] [INFO] [1796001268.802260892] [controller_manager]: Spawning controller_manager RT thread with scheduler priority: 50
+[ros2_control_node-2] [INFO] [1796001268.802462473] [controller_manager]: Successful set up FIFO RT scheduling policy with priority 50.
+[spawner-3] [WARN] [1796001269.016746194] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[spawner-3] [WARN] [1796001269.016755269] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[spawner-4] [WARN] [1796001269.016753683] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[spawner-4] [WARN] [1796001269.016762172] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[spawner-3] [INFO] [1796001269.072642597] [spawner_joint_state_broadcaster]: waiting for service /controller_manager/list_controllers to become available...
+[ros2_control_node-2] [INFO] [1796001269.141640290] [controller_manager]: Received robot description from topic.
+[ros2_control_node-2] [INFO] [1796001269.141715725] [controller_manager]: Enforcing command limits is disabled. Command limits from URDF will be ignored.
+[ros2_control_node-2] [INFO] [1796001269.144101153] [controller_manager]: Loading hardware 'JakaS5' 
+[ros2_control_node-2] [INFO] [1796001269.144518565] [controller_manager]: Loaded hardware 'JakaS5' from plugin 'v3_moveit/GuardedGenericSystem'
+[ros2_control_node-2] [INFO] [1796001269.144579698] [controller_manager]: Initialize hardware 'JakaS5' 
+[ros2_control_node-2] [INFO] [1796001269.148675942] [controller_manager]: Successful initialization of hardware 'JakaS5'
+[ros2_control_node-2] [INFO] [1796001269.148805053] [controller_manager]: Activating component 'JakaS5'.
+[ros2_control_node-2] [INFO] [1796001269.148812602] [resource_manager]: 'configure' hardware 'JakaS5' 
+[ros2_control_node-2] [INFO] [1796001269.155236764] [resource_manager]: Successful 'configure' of hardware 'JakaS5'
+[ros2_control_node-2] [INFO] [1796001269.155253392] [resource_manager]: 'activate' hardware 'JakaS5' 
+[ros2_control_node-2] [INFO] [1796001269.155261637] [resource_manager]: Successful 'activate' of hardware 'JakaS5'
+[ros2_control_node-2] [INFO] [1796001269.155329354] [controller_manager]: Registering statistics for : JakaS5
+[ros2_control_node-2] [INFO] [1796001269.155390908] [controller_manager]: Resource Manager has been successfully initialized. Starting Controller Manager services...
+[ros2_control_node-2] [INFO] [1796001269.324005093] [controller_manager]: Loading controller : 'joint_state_broadcaster' of type 'joint_state_broadcaster/JointStateBroadcaster'
+[ros2_control_node-2] [INFO] [1796001269.324034890] [controller_manager]: Loading controller 'joint_state_broadcaster'
+[ros2_control_node-2] [INFO] [1796001269.325788191] [controller_manager]: Controller 'joint_state_broadcaster' node arguments: --ros-args --params-file /home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/install/v3_moveit/share/v3_moveit/config/controllers.yaml 
+[spawner-3] [INFO] [1796001269.339455231] [spawner_joint_state_broadcaster]: Loaded joint_state_broadcaster
+[ros2_control_node-2] [INFO] [1796001269.340085340] [controller_manager]: Configuring controller: 'joint_state_broadcaster'
+[ros2_control_node-2] [INFO] [1796001269.340179137] [joint_state_broadcaster]: 'joints' or 'interfaces' parameter is empty. All available state interfaces will be published
+[ros2_control_node-2] [INFO] [1796001269.347580234] [controller_manager]: Activating controllers: [ joint_state_broadcaster ]
+[ros2_control_node-2] [INFO] [1796001269.354647605] [controller_manager]: Successfully switched controllers!
+[spawner-3] [INFO] [1796001269.363564550] [spawner_joint_state_broadcaster]: Configured and activated joint_state_broadcaster
+[spawner-4] [INFO] [1796001269.424211083] [spawner_arm_controller]: waiting for service /controller_manager/list_controllers to become available...
+[INFO] [spawner-3]: process has finished cleanly [pid 18818]
+[ros2_control_node-2] [INFO] [1796001269.675752123] [controller_manager]: Loading controller : 'arm_controller' of type 'v3_moveit/SmoothTrajectoryController'
+[ros2_control_node-2] [INFO] [1796001269.675781534] [controller_manager]: Loading controller 'arm_controller'
+[ros2_control_node-2] [INFO] [1796001269.678192568] [controller_manager]: Controller 'arm_controller' node arguments: --ros-args --params-file /home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/install/v3_moveit/share/v3_moveit/config/controllers.yaml 
+[spawner-4] [INFO] [1796001269.691614618] [spawner_arm_controller]: Loaded arm_controller
+[ros2_control_node-2] [INFO] [1796001269.692217389] [controller_manager]: Configuring controller: 'arm_controller'
+[ros2_control_node-2] [INFO] [1796001269.692358666] [arm_controller]: No specific joint names are used for command interfaces. Using 'joints' parameter.
+[ros2_control_node-2] [INFO] [1796001269.692377426] [arm_controller]: Command interfaces are [position] and state interfaces are [position velocity].
+[ros2_control_node-2] [INFO] [1796001269.692413255] [arm_controller]: Using 'splines' interpolation method.
+[ros2_control_node-2] [INFO] [1796001269.693881505] [arm_controller]: Action status changes will be monitored at 20.00 Hz.
+[ros2_control_node-2] [INFO] [1796001269.697287404] [arm_controller]: Setting initial scaling factor to 1.000000
+[ros2_control_node-2] [INFO] [1796001269.697306890] [arm_controller]: No scaling interface set. This controller will not read speed scaling from the hardware.
+[ros2_control_node-2] [INFO] [1796001269.707653454] [controller_manager]: Activating controllers: [ arm_controller ]
+[ros2_control_node-2] [INFO] [1796001269.714720980] [arm_controller]: action_execution_timeout is disabled (set to 0.0)
+[ros2_control_node-2] [INFO] [1796001269.714756280] [controller_manager]: Successfully switched controllers!
+[spawner-4] [INFO] [1796001269.723515962] [spawner_arm_controller]: Configured and activated arm_controller
+[INFO] [spawner-4]: process has finished cleanly [pid 18819]
+[ros2_control_node-2] [INFO] [1796001270.050855986] [arm_controller]: Received new action goal
+[ros2_control_node-2] [INFO] [1796001270.050908380] [arm_controller]: Accepted new action goal
+[ros2_control_node-2] [INFO] [1796001270.754574956] [arm_controller]: Goal reached, success!
+[ros2_control_node-2] [INFO] [1796001270.916541805] [arm_controller]: Received new action goal
+[ros2_control_node-2] [INFO] [1796001270.916578306] [arm_controller]: Accepted new action goal
+[ros2_control_node-2] [WARN] [1796001271.138613237] [arm_controller]: Ruckig cancellation: duration=0.372545 s, max joint excursion=0.011153 rad; additional stopping distance requires scene/physical validation
+[ros2_control_node-2] [INFO] [1796001271.915343746] [arm_controller]: Received new action goal
+[ros2_control_node-2] [INFO] [1796001271.915406694] [arm_controller]: Accepted new action goal
+[ros2_control_node-2] [INFO] [1796001272.618580543] [arm_controller]: Goal reached, success!
+[ros2_control_node-2] [INFO] [1796001272.771333618] [arm_controller]: Received new action goal
+[ros2_control_node-2] [INFO] [1796001272.771376830] [arm_controller]: Accepted new action goal
+[ros2_control_node-2] [INFO] [1796001273.330588710] [arm_controller]: Goal reached, success!
+[ros2_control_node-2] [INFO] [1796001273.483472998] [arm_controller]: Received new action goal
+[ros2_control_node-2] [INFO] [1796001273.483509589] [arm_controller]: Accepted new action goal
+[ros2_control_node-2] [WARN] [1796001273.642581425] [arm_controller]: Ruckig cancellation: duration=0.456000 s, max joint excursion=0.017979 rad; additional stopping distance requires scene/physical validation
+[ros2_control_node-2] [INFO] [1796001274.523127559] [arm_controller]: Received new action goal
+[ros2_control_node-2] [INFO] [1796001274.523174194] [arm_controller]: Accepted new action goal
+[ros2_control_node-2] [INFO] [1796001275.082564353] [arm_controller]: Goal reached, success!
+[WARNING] [launch]: user interrupted with ctrl-c (SIGINT)
+[INFO] [ros2_control_node-2]: sending signal 'SIGINT' to process[ros2_control_node-2]
+[INFO] [robot_state_publisher-1]: sending signal 'SIGINT' to process[robot_state_publisher-1]
+[ros2_control_node-2] [INFO] [1796001275.233532236] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[ros2_control_node-2] [INFO] [1796001275.233619345] [controller_manager]: Shutdown request received....
+[ros2_control_node-2] [INFO] [1796001275.233644387] [controller_manager]: Shutting down all controllers in the controller manager.
+[ros2_control_node-2] [INFO] [1796001275.233657584] [controller_manager]: Deactivating controller 'arm_controller'
+[ros2_control_node-2] [INFO] [1796001275.233708366] [controller_manager]: Shutting down controller 'arm_controller'
+[ros2_control_node-2] [INFO] [1796001275.233804402] [controller_manager]: Deactivating controller 'joint_state_broadcaster'
+[ros2_control_node-2] [INFO] [1796001275.233831904] [controller_manager]: Shutting down controller 'joint_state_broadcaster'
+[ros2_control_node-2] [INFO] [1796001275.233859504] [resource_manager]: 'deactivate' hardware 'JakaS5' 
+[ros2_control_node-2] [INFO] [1796001275.233879528] [resource_manager]: Successful 'deactivate' of hardware 'JakaS5'
+[ros2_control_node-2] [INFO] [1796001275.233881973] [resource_manager]: 'shutdown' hardware 'JakaS5' 
+[ros2_control_node-2] [INFO] [1796001275.233884058] [resource_manager]: Successful 'shutdown' of hardware 'JakaS5'
+[ros2_control_node-2] [INFO] [1796001275.233921175] [controller_manager]: Shutting down the controller manager.
+[robot_state_publisher-1] [INFO] [1796001275.233947652] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[ros2_control_node-2] [INFO] [1796001275.236054954] [controller_manager.pal_statistics]: Async messages lost 0
+[ros2_control_node-2] [INFO] [1796001275.236073696] [controller_manager.pal_statistics]: publish_async_failures_ 0
+[ros2_control_node-2] [INFO] [1796001275.236984606] [controller_manager.pal_statistics]: Async messages lost 0
+[ros2_control_node-2] [INFO] [1796001275.236995416] [controller_manager.pal_statistics]: publish_async_failures_ 0
+[INFO] [robot_state_publisher-1]: process has finished cleanly [pid 18816]
+[INFO] [ros2_control_node-2]: process has finished cleanly [pid 18817]

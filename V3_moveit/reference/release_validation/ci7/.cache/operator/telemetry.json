@@ -1,0 +1,28 @@
+{
+  "received_monotonic": 820.63954255,
+  "mode": "fake",
+  "position": [
+    -0.5610825730281083,
+    1.5856222980266734,
+    -1.3430758018114668,
+    1.4126046666970458,
+    2.0086184585364566,
+    0.5435565864742854
+  ],
+  "velocity": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "input_received_monotonic": 820.598397264,
+  "input_reason": "INPUT_STALE",
+  "input_age_s": null,
+  "guide_phase": "starting",
+  "guide_updated": 821.331728807,
+  "session_started": 808.989592748,
+  "check_instruction": "",
+  "protection": null
+}

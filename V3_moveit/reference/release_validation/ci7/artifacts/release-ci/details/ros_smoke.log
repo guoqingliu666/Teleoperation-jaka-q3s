@@ -1,0 +1,191 @@
+[INFO] [launch]: All log files can be found below /home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/log/ros/2026-11-30-01-14-36-303579-ip-10-0-131-147-18894
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [launch.user]: Servo collision checks ON; self proximity=0.02 m, scene proximity=0.05 m, mode=fake
+[INFO] [robot_state_publisher-1]: process started with pid [18909]
+[INFO] [ros2_control_node-2]: process started with pid [18910]
+[INFO] [spawner-3]: process started with pid [18911]
+[INFO] [spawner-4]: process started with pid [18912]
+[INFO] [v3_move_group-5]: process started with pid [18913]
+[INFO] [v3_fixed_servo_node-6]: process started with pid [18914]
+[INFO] [supervisor-7]: process started with pid [18917]
+[INFO] [scene_loader-8]: process started with pid [18918]
+[INFO] [planning_readiness-9]: process started with pid [18919]
+[INFO] [quest_bridge-10]: process started with pid [18922]
+[robot_state_publisher-1] [INFO] [1796001276.709984152] [robot_state_publisher]: Robot initialized
+[ros2_control_node-2] [INFO] [1796001276.712747225] [controller_manager]: Using Steady (Monotonic) clock for triggering controller manager cycles.
+[ros2_control_node-2] [INFO] [1796001276.731712949] [controller_manager]: Subscribing to '/robot_description' topic for robot description.
+[ros2_control_node-2] [INFO] [1796001276.731788544] [controller_manager]: update rate is 125 Hz
+[ros2_control_node-2] [INFO] [1796001276.731797521] [controller_manager]: Overruns handling is : enabled
+[ros2_control_node-2] [INFO] [1796001276.731801780] [controller_manager]: Spawning controller_manager RT thread with scheduler priority: 50
+[ros2_control_node-2] [INFO] [1796001276.733463998] [controller_manager]: Successful set up FIFO RT scheduling policy with priority 50.
+[v3_fixed_servo_node-6] [WARN] [1796001276.802838023] [rcl.logging_rosout]: Publisher already registered for node name: 'servo_node'. If this is due to multiple nodes with the same name then all logs for the logger named 'servo_node' will go out over the existing publisher. As soon as any node with that name is destructed it will unregister the publisher, preventing any further logs for that name from being published on the rosout topic.
+[v3_fixed_servo_node-6] [INFO] [1796001276.826131306] [servo_node.moveit.ros.rdf_loader]: Loaded robot model in 0.00972507 seconds
+[v3_fixed_servo_node-6] [INFO] [1796001276.826807410] [servo_node.moveit.core.robot_model]: Loading robot model 'v3_s5'...
+[v3_fixed_servo_node-6] [INFO] [1796001276.826834715] [servo_node.moveit.core.robot_model]: No root/virtual joint specified in SRDF. Assuming fixed joint
+[v3_move_group-5] [WARN] [1796001276.839438438] [rcl.logging_rosout]: Publisher already registered for node name: 'move_group'. If this is due to multiple nodes with the same name then all logs for the logger named 'move_group' will go out over the existing publisher. As soon as any node with that name is destructed it will unregister the publisher, preventing any further logs for that name from being published on the rosout topic.
+[ros2_control_node-2] [INFO] [1796001276.865939286] [controller_manager]: Received robot description from topic.
+[ros2_control_node-2] [INFO] [1796001276.866010969] [controller_manager]: Enforcing command limits is disabled. Command limits from URDF will be ignored.
+[v3_move_group-5] [INFO] [1796001276.870839485] [move_group.move_group.moveit.ros.rdf_loader]: Loaded robot model in 0.0137713 seconds
+[v3_move_group-5] [INFO] [1796001276.870916765] [move_group.move_group.moveit.core.robot_model]: Loading robot model 'v3_s5'...
+[v3_move_group-5] [INFO] [1796001276.870929773] [move_group.move_group.moveit.core.robot_model]: No root/virtual joint specified in SRDF. Assuming fixed joint
+[ros2_control_node-2] [INFO] [1796001276.875604058] [controller_manager]: Loading hardware 'JakaS5' 
+[ros2_control_node-2] [INFO] [1796001276.876998811] [controller_manager]: Loaded hardware 'JakaS5' from plugin 'v3_moveit/GuardedGenericSystem'
+[ros2_control_node-2] [INFO] [1796001276.877087702] [controller_manager]: Initialize hardware 'JakaS5' 
+[ros2_control_node-2] [INFO] [1796001276.904848600] [controller_manager]: Successful initialization of hardware 'JakaS5'
+[ros2_control_node-2] [INFO] [1796001276.905010749] [controller_manager]: Activating component 'JakaS5'.
+[ros2_control_node-2] [INFO] [1796001276.905021191] [resource_manager]: 'configure' hardware 'JakaS5' 
+[ros2_control_node-2] [INFO] [1796001276.925018918] [resource_manager]: Successful 'configure' of hardware 'JakaS5'
+[ros2_control_node-2] [INFO] [1796001276.925042499] [resource_manager]: 'activate' hardware 'JakaS5' 
+[ros2_control_node-2] [INFO] [1796001276.925051578] [resource_manager]: Successful 'activate' of hardware 'JakaS5'
+[ros2_control_node-2] [INFO] [1796001276.925127025] [controller_manager]: Registering statistics for : JakaS5
+[ros2_control_node-2] [INFO] [1796001276.925195629] [controller_manager]: Resource Manager has been successfully initialized. Starting Controller Manager services...
+[ros2_control_node-2] [INFO] [1796001277.396711672] [controller_manager]: Loading controller : 'joint_state_broadcaster' of type 'joint_state_broadcaster/JointStateBroadcaster'
+[ros2_control_node-2] [INFO] [1796001277.396764512] [controller_manager]: Loading controller 'joint_state_broadcaster'
+[ros2_control_node-2] [INFO] [1796001277.399876440] [controller_manager]: Controller 'joint_state_broadcaster' node arguments: --ros-args --params-file /home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/install/v3_moveit/share/v3_moveit/config/controllers.yaml 
+[spawner-3] [INFO] [1796001277.455199364] [spawner_joint_state_broadcaster]: Loaded joint_state_broadcaster
+[ros2_control_node-2] [INFO] [1796001277.460615043] [controller_manager]: Configuring controller: 'joint_state_broadcaster'
+[ros2_control_node-2] [INFO] [1796001277.460754947] [joint_state_broadcaster]: 'joints' or 'interfaces' parameter is empty. All available state interfaces will be published
+[ros2_control_node-2] [INFO] [1796001277.561601787] [controller_manager]: Activating controllers: [ joint_state_broadcaster ]
+[ros2_control_node-2] [INFO] [1796001277.566520079] [controller_manager]: Successfully switched controllers!
+[spawner-3] [INFO] [1796001277.574914001] [spawner_joint_state_broadcaster]: Configured and activated joint_state_broadcaster
+[spawner-4] [INFO] [1796001277.737733229] [spawner_arm_controller]: waiting for service /controller_manager/list_controllers to become available...
+[INFO] [spawner-3]: process has finished cleanly [pid 18911]
+[v3_fixed_servo_node-6] [INFO] [1796001277.907780817] [servo_node.moveit.kinematics.kdl_kinematics_plugin]: Joint weights for group 'arm': 1 1 1 1 1 1
+[v3_move_group-5] [INFO] [1796001277.912322933] [move_group.move_group.moveit.kinematics.kdl_kinematics_plugin]: Joint weights for group 'arm': 1 1 1 1 1 1
+[v3_move_group-5] [INFO] [1796001279.026684150] [move_group.move_group.moveit.ros.planning_scene_monitor]: Publishing maintained planning scene on 'monitored_planning_scene'
+[v3_move_group-5] [INFO] [1796001279.026823303] [move_group.move_group.moveit.ros.moveit_cpp]: Listening to 'joint_states' for joint states
+[v3_move_group-5] [INFO] [1796001279.027774980] [move_group.move_group.moveit.ros.current_state_monitor]: Listening to joint states on topic 'joint_states'
+[v3_move_group-5] [INFO] [1796001279.028321759] [move_group.move_group.moveit.ros.planning_scene_monitor]: Listening to '/attached_collision_object' for attached collision objects
+[v3_move_group-5] [INFO] [1796001279.028342240] [move_group.move_group.moveit.ros.planning_scene_monitor]: Stopping existing planning scene publisher.
+[v3_move_group-5] [INFO] [1796001279.029724374] [move_group.move_group.moveit.ros.planning_scene_monitor]: Stopped publishing maintained planning scene.
+[v3_move_group-5] [INFO] [1796001279.031693318] [move_group.move_group.moveit.ros.planning_scene_monitor]: Publishing maintained planning scene on 'monitored_planning_scene'
+[v3_move_group-5] [INFO] [1796001279.031758517] [move_group.move_group.moveit.ros.planning_scene_monitor]: Starting planning scene monitor
+[v3_move_group-5] [INFO] [1796001279.034289786] [move_group.move_group.moveit.ros.planning_scene_monitor]: Listening to '/planning_scene'
+[v3_move_group-5] [INFO] [1796001279.034310366] [move_group.move_group.moveit.ros.planning_scene_monitor]: Starting world geometry update monitor for collision objects, attached objects, octomap updates.
+[v3_move_group-5] [INFO] [1796001279.034804991] [move_group.move_group.moveit.ros.planning_scene_monitor]: Listening to 'collision_object'
+[v3_move_group-5] [INFO] [1796001279.035312123] [move_group.move_group.moveit.ros.planning_scene_monitor]: Listening to 'planning_scene_world' for planning scene world geometry
+[v3_move_group-5] [WARN] [1796001279.035491754] [move_group.move_group.moveit.ros.occupancy_map_monitor]: Resolution not specified for Octomap. Assuming resolution = 0.1 instead
+[v3_move_group-5] [ERROR] [1796001279.035510547] [move_group.move_group.moveit.ros.occupancy_map_monitor]: No 3D sensor plugin(s) defined for octomap updates
+[v3_fixed_servo_node-6] [INFO] [1796001279.082174051] [servo_node.moveit.ros.current_state_monitor]: Listening to joint states on topic '/joint_states'
+[v3_fixed_servo_node-6] [INFO] [1796001279.089658885] [servo_node.moveit.ros.planning_scene_monitor]: Listening to '/attached_collision_object' for attached collision objects
+[v3_fixed_servo_node-6] [INFO] [1796001279.089688647] [servo_node.moveit.ros.planning_scene_monitor]: Starting planning scene monitor
+[v3_fixed_servo_node-6] [INFO] [1796001279.091076130] [servo_node.moveit.ros.planning_scene_monitor]: Listening to '/monitored_planning_scene'
+[v3_fixed_servo_node-6] [INFO] [1796001279.091100769] [servo_node.moveit.ros.planning_scene_monitor]: Starting world geometry update monitor for collision objects, attached objects, octomap updates.
+[v3_fixed_servo_node-6] [INFO] [1796001279.091635233] [servo_node.moveit.ros.planning_scene_monitor]: Listening to 'collision_object'
+[v3_fixed_servo_node-6] [INFO] [1796001279.092210490] [servo_node.moveit.ros.planning_scene_monitor]: Listening to 'planning_scene_world' for planning scene world geometry
+[ros2_control_node-2] [INFO] [1796001280.495613902] [controller_manager]: Loading controller : 'arm_controller' of type 'v3_moveit/SmoothTrajectoryController'
+[ros2_control_node-2] [INFO] [1796001280.495661453] [controller_manager]: Loading controller 'arm_controller'
+[ros2_control_node-2] [INFO] [1796001280.500783010] [controller_manager]: Controller 'arm_controller' node arguments: --ros-args --params-file /home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/install/v3_moveit/share/v3_moveit/config/controllers.yaml 
+[spawner-4] [INFO] [1796001280.550818641] [spawner_arm_controller]: Loaded arm_controller
+[ros2_control_node-2] [INFO] [1796001280.554690301] [controller_manager]: Configuring controller: 'arm_controller'
+[ros2_control_node-2] [INFO] [1796001280.554846827] [arm_controller]: No specific joint names are used for command interfaces. Using 'joints' parameter.
+[ros2_control_node-2] [INFO] [1796001280.554885066] [arm_controller]: Command interfaces are [position] and state interfaces are [position velocity].
+[ros2_control_node-2] [INFO] [1796001280.554908428] [arm_controller]: Using 'splines' interpolation method.
+[ros2_control_node-2] [INFO] [1796001280.561508137] [arm_controller]: Action status changes will be monitored at 20.00 Hz.
+[ros2_control_node-2] [INFO] [1796001280.577044318] [arm_controller]: Setting initial scaling factor to 1.000000
+[ros2_control_node-2] [INFO] [1796001280.577066349] [arm_controller]: No scaling interface set. This controller will not read speed scaling from the hardware.
+[ros2_control_node-2] [INFO] [1796001280.595703035] [controller_manager]: Activating controllers: [ arm_controller ]
+[ros2_control_node-2] [INFO] [1796001280.597807205] [arm_controller]: action_execution_timeout is disabled (set to 0.0)
+[ros2_control_node-2] [INFO] [1796001280.598137663] [controller_manager]: Successfully switched controllers!
+[spawner-4] [INFO] [1796001280.609040472] [spawner_arm_controller]: Configured and activated arm_controller
+[INFO] [spawner-4]: process has finished cleanly [pid 18912]
+[v3_move_group-5] [INFO] [1796001283.073126854] [move_group.move_group.moveit.ros.planning_pipeline]: Successfully loaded planner 'OMPL'
+[v3_move_group-5] [INFO] [1796001283.073701342] [move_group]: Try loading adapter 'default_planning_request_adapters/ResolveConstraintFrames'
+[v3_move_group-5] [INFO] [1796001283.074297517] [move_group]: Loaded adapter 'default_planning_request_adapters/ResolveConstraintFrames'
+[v3_move_group-5] [INFO] [1796001283.074308754] [move_group]: Try loading adapter 'default_planning_request_adapters/ValidateWorkspaceBounds'
+[v3_move_group-5] [INFO] [1796001283.074483506] [move_group]: Loaded adapter 'default_planning_request_adapters/ValidateWorkspaceBounds'
+[v3_move_group-5] [INFO] [1796001283.074495137] [move_group]: Try loading adapter 'default_planning_request_adapters/CheckStartStateBounds'
+[v3_move_group-5] [INFO] [1796001283.074516434] [move_group]: Loaded adapter 'default_planning_request_adapters/CheckStartStateBounds'
+[v3_move_group-5] [INFO] [1796001283.074519878] [move_group]: Try loading adapter 'default_planning_request_adapters/CheckStartStateCollision'
+[v3_move_group-5] [INFO] [1796001283.074528839] [move_group]: Loaded adapter 'default_planning_request_adapters/CheckStartStateCollision'
+[v3_move_group-5] [INFO] [1796001283.075052128] [move_group]: Try loading adapter 'v3_moveit/PathRuckigRetiming'
+[v3_move_group-5] [INFO] [1796001283.075708429] [move_group]: Loaded adapter 'v3_moveit/PathRuckigRetiming'
+[v3_move_group-5] [INFO] [1796001283.075732212] [move_group]: Try loading adapter 'default_planning_response_adapters/ValidateSolution'
+[v3_move_group-5] [INFO] [1796001283.079281334] [move_group]: Loaded adapter 'default_planning_response_adapters/ValidateSolution'
+[v3_move_group-5] [WARN] [1796001283.080007500] [move_group.move_group.moveit.ros.trajectory_execution_manager]: Parameter '~moveit_controller_manager' is not specified but only one matching plugin was found: 'moveit_simple_controller_manager/MoveItSimpleControllerManager'. Using that one.
+[v3_move_group-5] [WARN] [1796001283.080126000] [rcl.logging_rosout]: Publisher already registered for node name: 'move_group'. If this is due to multiple nodes with the same name then all logs for the logger named 'move_group' will go out over the existing publisher. As soon as any node with that name is destructed it will unregister the publisher, preventing any further logs for that name from being published on the rosout topic.
+[v3_move_group-5] [ERROR] [1796001283.093895324] [move_group.move_group.moveit.plugins.simple_controller_manager]: No controller_names specified.
+[v3_move_group-5] [INFO] [1796001283.094065013] [move_group.move_group.moveit.plugins.simple_controller_manager]: Returned 0 controllers in list
+[v3_move_group-5] [INFO] [1796001283.094081125] [move_group.move_group.moveit.plugins.simple_controller_manager]: Returned 0 controllers in list
+[v3_move_group-5] [INFO] [1796001283.095010407] [move_group.move_group.moveit.ros.trajectory_execution_manager]: Trajectory execution is not managing controllers
+[v3_move_group-5] [INFO] [1796001283.095033150] [move_group]: MoveGroup debug mode is ON
+[v3_fixed_servo_node-6] [INFO] [1796001283.109272718] [servo_node.moveit.ros.planning_scene_monitor]: Publishing maintained planning scene on '/servo_node/publish_planning_scene'
+[v3_fixed_servo_node-6] [INFO] [1796001283.110879401] [servo_node.moveit.ros.move_group.collision_monitor]: Collision monitor started
+[v3_move_group-5] [INFO] [1796001283.112555461] [move_group.move_group.moveit.ros.move_group.executable]: 
+[v3_move_group-5] 
+[v3_move_group-5] ********************************************************
+[v3_move_group-5] * MoveGroup using: 
+[v3_move_group-5] *     - apply_planning_scene_service
+[v3_move_group-5] *     - clear_octomap_service
+[v3_move_group-5] *     - get_group_urdf
+[v3_move_group-5] *     - load_geometry_from_file
+[v3_move_group-5] *     - CartesianPathService
+[v3_move_group-5] *     - get_planning_scene_service
+[v3_move_group-5] *     - kinematics_service
+[v3_move_group-5] *     - motion_plan_service
+[v3_move_group-5] *     - query_planners_service
+[v3_move_group-5] *     - state_validation_service
+[v3_move_group-5] *     - save_geometry_to_file
+[v3_move_group-5] ********************************************************
+[v3_move_group-5] 
+[v3_move_group-5] [INFO] [1796001283.112604453] [move_group.move_group.moveit.ros.move_group.context]: MoveGroup context using pipeline ompl
+[v3_move_group-5] [INFO] [1796001283.112614031] [move_group.move_group.moveit.ros.move_group.context]: MoveGroup context initialization complete
+[v3_move_group-5] [96mLoading 'move_group/ApplyPlanningSceneService'...[0m
+[v3_move_group-5] [96mLoading 'move_group/ClearOctomapService'...[0m
+[v3_move_group-5] [96mLoading 'move_group/GetUrdfService'...[0m
+[v3_move_group-5] [96mLoading 'move_group/LoadGeometryFromFileService'...[0m
+[v3_move_group-5] [96mLoading 'move_group/MoveGroupCartesianPathService'...[0m
+[v3_move_group-5] [96mLoading 'move_group/MoveGroupGetPlanningSceneService'...[0m
+[v3_move_group-5] [96mLoading 'move_group/MoveGroupKinematicsService'...[0m
+[v3_move_group-5] [96mLoading 'move_group/MoveGroupPlanService'...[0m
+[v3_move_group-5] [96mLoading 'move_group/MoveGroupQueryPlannersService'...[0m
+[v3_move_group-5] [96mLoading 'move_group/MoveGroupStateValidationService'...[0m
+[v3_move_group-5] [96mLoading 'move_group/SaveGeometryToFileService'...[0m
+[v3_move_group-5] 
+[v3_move_group-5] [92mYou can start planning now![0m
+[v3_move_group-5] 
+[v3_fixed_servo_node-6] [INFO] [1796001283.128910738] [servo_node]: Fixed Servo target grid: 8 ms, queued horizon 32 ms; waiting for stationary command feedback
+[supervisor-7] [INFO] [1796001285.263335413] [v3_supervisor]: grip released or input invalid
+[supervisor-7] [ERROR] [1796001285.265272764] [v3_supervisor]: scene or joint feedback expired: scene_ready=True, scene_age_ms=221.545, joint_receipt_age_ms=25.891
+[WARNING] [launch]: user interrupted with ctrl-c (SIGINT)
+[INFO] [quest_bridge-10]: sending signal 'SIGINT' to process[quest_bridge-10]
+[INFO] [planning_readiness-9]: sending signal 'SIGINT' to process[planning_readiness-9]
+[INFO] [scene_loader-8]: sending signal 'SIGINT' to process[scene_loader-8]
+[INFO] [supervisor-7]: sending signal 'SIGINT' to process[supervisor-7]
+[INFO] [v3_fixed_servo_node-6]: sending signal 'SIGINT' to process[v3_fixed_servo_node-6]
+[INFO] [v3_move_group-5]: sending signal 'SIGINT' to process[v3_move_group-5]
+[INFO] [ros2_control_node-2]: sending signal 'SIGINT' to process[ros2_control_node-2]
+[INFO] [robot_state_publisher-1]: sending signal 'SIGINT' to process[robot_state_publisher-1]
+[ros2_control_node-2] [INFO] [1796001285.289092875] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[ros2_control_node-2] [INFO] [1796001285.289177450] [controller_manager]: Shutdown request received....
+[ros2_control_node-2] [INFO] [1796001285.289204905] [controller_manager]: Shutting down all controllers in the controller manager.
+[ros2_control_node-2] [INFO] [1796001285.289220185] [controller_manager]: Deactivating controller 'arm_controller'
+[ros2_control_node-2] [INFO] [1796001285.289277869] [controller_manager]: Shutting down controller 'arm_controller'
+[ros2_control_node-2] [INFO] [1796001285.289379631] [controller_manager]: Deactivating controller 'joint_state_broadcaster'
+[ros2_control_node-2] [INFO] [1796001285.289397901] [controller_manager]: Shutting down controller 'joint_state_broadcaster'
+[ros2_control_node-2] [INFO] [1796001285.289442111] [resource_manager]: 'deactivate' hardware 'JakaS5' 
+[ros2_control_node-2] [INFO] [1796001285.289454852] [resource_manager]: Successful 'deactivate' of hardware 'JakaS5'
+[ros2_control_node-2] [INFO] [1796001285.289457056] [resource_manager]: 'shutdown' hardware 'JakaS5' 
+[ros2_control_node-2] [INFO] [1796001285.289459629] [resource_manager]: Successful 'shutdown' of hardware 'JakaS5'
+[ros2_control_node-2] [INFO] [1796001285.289496243] [controller_manager]: Shutting down the controller manager.
+[robot_state_publisher-1] [INFO] [1796001285.290410794] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[v3_fixed_servo_node-6] [INFO] [1796001285.291235909] [servo_node.moveit.ros.move_group.collision_monitor]: Collision monitor stopped
+[ros2_control_node-2] [INFO] [1796001285.302567534] [controller_manager.pal_statistics]: Async messages lost 0
+[ros2_control_node-2] [INFO] [1796001285.302582349] [controller_manager.pal_statistics]: publish_async_failures_ 0
+[ros2_control_node-2] [INFO] [1796001285.306722766] [controller_manager.pal_statistics]: Async messages lost 0
+[ros2_control_node-2] [INFO] [1796001285.307583969] [controller_manager.pal_statistics]: publish_async_failures_ 0
+[v3_fixed_servo_node-6] [INFO] [1796001285.318504209] [servo_node.moveit.ros.planning_scene_monitor]: Stopped publishing maintained planning scene.
+[v3_fixed_servo_node-6] [INFO] [1796001285.318544923] [servo_node.moveit.ros.planning_scene_monitor]: Stopping world geometry monitor
+[v3_fixed_servo_node-6] [INFO] [1796001285.318549421] [servo_node.moveit.ros.planning_scene_monitor]: Stopping planning scene monitor
+[v3_move_group-5] [INFO] [1796001285.322314890] [move_group.move_group.moveit.ros.moveit_cpp]: Deleting MoveItCpp
+[INFO] [robot_state_publisher-1]: process has finished cleanly [pid 18909]
+[INFO] [planning_readiness-9]: process has finished cleanly [pid 18919]
+[INFO] [v3_fixed_servo_node-6]: process has finished cleanly [pid 18914]
+[INFO] [ros2_control_node-2]: process has finished cleanly [pid 18910]
+[INFO] [quest_bridge-10]: process has finished cleanly [pid 18922]
+[INFO] [scene_loader-8]: process has finished cleanly [pid 18918]
+[INFO] [supervisor-7]: process has finished cleanly [pid 18917]
+[v3_move_group-5] [INFO] [1796001285.562819002] [move_group.move_group.moveit.ros.planning_scene_monitor]: Stopped publishing maintained planning scene.
+[v3_move_group-5] [INFO] [1796001285.562890230] [move_group.move_group.moveit.ros.planning_scene_monitor]: Stopping world geometry monitor
+[v3_move_group-5] [INFO] [1796001285.562899684] [move_group.move_group.moveit.ros.planning_scene_monitor]: Stopping planning scene monitor
+[INFO] [v3_move_group-5]: process has finished cleanly [pid 18913]

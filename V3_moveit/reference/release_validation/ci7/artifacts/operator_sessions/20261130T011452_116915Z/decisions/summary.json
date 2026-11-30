@@ -1,0 +1,37 @@
+{
+  "dropped": 0,
+  "overwritten_segments": 0,
+  "writer_error": null,
+  "drained": true,
+  "complete": true,
+  "samples": 61,
+  "sources": {
+    "input_not_fresh": {
+      "entries": 1,
+      "observed_duration_s": 0.47389391100000466
+    }
+  },
+  "open_events": {
+    "input_not_fresh": 820.117731264
+  },
+  "overlap_samples": 0,
+  "observation_gaps": 0,
+  "upstream_collision_detail": "consumed factor plus asynchronous query distance/pair; see per-frame sequence/time and dropped counters",
+  "target_observations": {
+    "no_progress_samples": 0,
+    "invalid_execution_samples": 0,
+    "target_samples": 1680,
+    "operator_error_m_max": null,
+    "operator_error_rad_max": null,
+    "reference_error_m_max": null,
+    "reference_error_rad_max": null
+  },
+  "physical_acceptance": false,
+  "illegal_target_writeback_events": "not measured by this recorder; tested separately",
+  "error_contract": {
+    "operator": "raw request vs fresh measured TCP, base_link, m/rad",
+    "reference": "bounded execution reference vs same measured TCP, base_link, m/rad",
+    "following": "commanded q vs measured q at controller state, joint rad",
+    "stop_envelope": "predicted future command/stop q vs measured q, joint rad"
+  }
+}

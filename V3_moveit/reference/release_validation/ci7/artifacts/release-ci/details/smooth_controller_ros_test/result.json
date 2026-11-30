@@ -1,0 +1,81 @@
+{
+  "package_sha256": "bf984e96675d668971bfceee04d23e0359bd3ec155fea06b756454791176ecdf",
+  "passed": true,
+  "hardware_backend": "v3_moveit/GuardedGenericSystem",
+  "strict": true,
+  "domain_id": 87,
+  "sdk_calls": 0,
+  "physical_acceptance": false,
+  "test_trajectory_limits": {
+    "velocity": 0.1745329252,
+    "acceleration": 0.6981317008,
+    "jerk": 2.7925268032
+  },
+  "test_limit_scales": [
+    0.5,
+    1.0
+  ],
+  "cases": [
+    {
+      "limit_scale": 0.5,
+      "checks": [
+        "normal_goal_succeeded",
+        "new_action_rejected_while_stopping",
+        "cancellation_result_after_braking",
+        "terminal_position_held",
+        "topic_ignored_while_stopping",
+        "new_goal_succeeded_after_cancel_result"
+      ],
+      "cancel_result_elapsed_s": 0.3945855759999404,
+      "hold_drift_rad": 0.0,
+      "hold_velocity_rad_s": 0.0
+    },
+    {
+      "limit_scale": 1.0,
+      "checks": [
+        "normal_goal_succeeded",
+        "new_action_rejected_while_stopping",
+        "cancellation_result_after_braking",
+        "terminal_position_held",
+        "topic_ignored_while_stopping",
+        "new_goal_succeeded_after_cancel_result"
+      ],
+      "cancel_result_elapsed_s": 0.4918696260000388,
+      "hold_drift_rad": 0.0,
+      "hold_velocity_rad_s": 0.0
+    }
+  ],
+  "checks": [
+    "normal_goal_succeeded",
+    "new_action_rejected_while_stopping",
+    "cancellation_result_after_braking",
+    "terminal_position_held",
+    "topic_ignored_while_stopping",
+    "new_goal_succeeded_after_cancel_result",
+    "normal_goal_succeeded",
+    "new_action_rejected_while_stopping",
+    "cancellation_result_after_braking",
+    "terminal_position_held",
+    "topic_ignored_while_stopping",
+    "new_goal_succeeded_after_cancel_result"
+  ],
+  "current_limit_scale": 1.0,
+  "cancel_result_elapsed_s": 0.4918696260000388,
+  "hold_drift_rad": 0.0,
+  "hold_velocity_rad_s": 0.0,
+  "final_write_guard": {
+    "passed": true,
+    "path": "/home/runner/work/Teleoperation-jaka-q3s/Teleoperation-jaka-q3s/V3_moveit/artifacts/smooth_controller_ros_test/guard.jsonl",
+    "strict": true,
+    "sessions": 1,
+    "writes": 759,
+    "accepted_writes": 689,
+    "startup_writes": 70,
+    "rejections": 0,
+    "session_end_seen": true,
+    "minimum_period_s": 0.007958611,
+    "maximum_period_s": 0.008037904,
+    "physical_acceptance": false
+  },
+  "guard_rejections": 0
+}
